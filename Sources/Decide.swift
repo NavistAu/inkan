@@ -93,6 +93,24 @@ func groups(_ use: Use) -> [Group] {
     return out
 }
 
+/// For secrets sealed with the vault they belong to, the use must say exactly those vaults:
+/// what the window shows is then what is released, not the caller's word.
+func bind(_ use: Use?, to headers: [Header]) throws -> Use? {
+    let placed = headers.filter { $0.vault != nil }
+    if placed.isEmpty {
+        guard headers.count == 1 else { throw Fail.badRequest("several blobs must each be sealed with a vault") }
+        return use
+    }
+    guard placed.count == headers.count, Set(placed.map(\.service)).count == 1 else { throw Fail.badRequest("blobs of different kinds") }
+    guard var use, !use.items.isEmpty, !use.everything else { return use }
+    func key(_ a: String, _ v: String) -> [String] { [clean(a), clean(v)] }
+    guard Set(use.items.map { key($0.account, $0.vault) }) == Set(placed.map { key($0.account!, $0.vault!) }) else {
+        throw Fail.badRequest("the items are not in the vaults of the blobs")
+    }
+    use.service = clean(placed[0].service!)
+    return use
+}
+
 func displayPath(_ p: String) -> String {
     let home = NSHomeDirectory()
     return p == home ? "~" : p.hasPrefix(home + "/") ? "~" + p.dropFirst(home.count) : p
@@ -130,11 +148,11 @@ func tree(_ caller: Caller, flag: Flag?, forName: String?) -> [TreeRow] {
     return rows
 }
 
-func panelModel(header: Header, use: Use?, caller: Caller, status: CallerStatus) -> PanelModel {
+func panelModel(headers: [Header], use: Use?, caller: Caller, status: CallerStatus) -> PanelModel {
     let (level, flags) = decide(use: use, status: status)
     let rows = tree(caller, flag: callerFlag(status), forName: use?.forName)
     let everything = flags.contains { $0.word == "everything" }
-    let gs = everything ? [Group(service: clean(header.label), account: "", vault: "", rows: [ItemRow(item: "Everything", field: "")])] : groups(use!)
+    let gs = everything ? headers.map { Group(service: clean($0.service ?? $0.label), account: Set(headers.map(\.account)).count > 1 ? clean($0.account ?? "") : "", vault: clean($0.vault ?? ""), rows: [ItemRow(item: "Everything", field: "")]) } : groups(use!)
     let heading = flags.filter { $0.level == .broad }.map(\.word).joined(separator: ", ")
     func words(_ parts: [String?]) -> String { parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ") }
     let who: [String] = rows.map { words([$0.name, $0.session, $0.place, $0.tag]) }

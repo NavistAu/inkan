@@ -82,7 +82,7 @@ resting on the sensor must not approve it.
 | `N secrets`, `N accounts` | over the items | more than 5, or several accounts | Broad |
 | none | no window, exit 3 | SSH session, no window server | |
 
-The items are the caller's word at every level; the tree and the word beside the
+The items are the caller's word at every level, and the vault too unless it was sealed in (`--vault`); the tree and the word beside the
 caller are checked. An unapproved caller can lie about its items.
 
 ### States
@@ -175,7 +175,8 @@ the session; the window must say so on the scope chip and posture line.
 
 ```
 inkan key new|list|rm [id]        # prints key id; new never prompts
-inkan seal --label L --class master|secret [--key id]   # stdin → blob; never prompts
+inkan seal --label L --class master|secret [--key id] [--service S --account A --vault V] [--lock]
+                                  # stdin → blob; never prompts
 inkan open                        # stdin: request JSON; stdout: plaintext
 ```
 
@@ -185,7 +186,7 @@ inkan open                        # stdin: request JSON; stdout: plaintext
 | 1 | helper failed | `internal`, `bad_blob` |
 | 2 | malformed request | `bad_request` |
 | 3 | nobody approved (matches ffsop and opcli) | `cancelled`, `timeout`, `unavailable` |
-| 4 | key gone or invalidated; seal again | `key_invalid` |
+| 4 | key gone or invalidated, or not the program it was sealed for; seal again | `key_invalid`, `wrong_caller` |
 
 ### Request
 

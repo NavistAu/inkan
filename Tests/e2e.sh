@@ -55,6 +55,18 @@ label" --class secret >/dev/null 2>&1; eq "seal: control character in the label:
 printf 'x' | "$BIN" seal --nope >/dev/null 2>&1; eq "seal: unknown option: exit 2" $? 2
 "$BIN" bogus >/dev/null 2>&1; eq "unknown command: exit 2" $? 2
 
+# sealed for one program: that program, and no other, not even a copy signed again
+printf 'vault key' | "$BIN" spawn "$BIN" seal --label 1Password --class master --service 1Password --account my --vault Private --lock >"$T/locked"; eq "seal --lock" $? 0
+LOCKED=$(tr -d '\n' <"$T/locked")
+REQ='{"v":1,"blobs":["'$LOCKED'"],"use":{"verb":"read","items":[{"account":"my","vault":"Private","item":"i"}]}}'
+echo "$REQ" | INKAN_TEST_UI=approve "$BIN" spawn "$BIN" open >"$T/out" 2>"$T/err"; eq "locked: its program opens it" "$?$(cat "$T/out")" '0["dmF1bHQga2V5"]'
+echo "$REQ" | INKAN_TEST_UI=approve "$BIN" open >"$T/out" 2>"$T/err"; eq "locked: a shell is refused" $? 4; has "locked: says so" "$(cat "$T/err")" '"error":"wrong_caller"'; eq "locked: nothing out" "$(cat "$T/out")" ""
+cp "$BIN" "$T/other"; codesign --force --sign - --identifier other "$T/other" 2>/dev/null
+echo "$REQ" | INKAN_TEST_UI=approve "$T/other" spawn "$BIN" open >"$T/out" 2>"$T/err"; eq "locked: another build is refused" $? 4; eq "locked: nothing out to it" "$(cat "$T/out")" ""
+echo "$REQ" | INKAN_TEST_UI=approve "$T/other" swap "$BIN" "$BIN" open >"$T/out" 2>"$T/err"; sleep 1; eq "locked: an impostor that becomes the program gets nothing" "$(cat "$T/out")" ""
+echo "$REQ" | sed 's/"vault":"Private"/"vault":"Infra"/' | INKAN_TEST_UI=approve "$BIN" spawn "$BIN" open >"$T/out" 2>"$T/err"; eq "another vault named: exit 2" $? 2
+printf x | "$BIN" seal --label L --class master --lock >/dev/null 2>&1; eq "a shell cannot lock to itself" $? 2
+
 # a key that is gone is exit 4
 "$BIN" key rm "$ID"; eq "key rm" $? 0
 open_blob "$BLOB" approve; eq "key gone: exit 4" $RC 4; has "key gone: error" "$ERR" '"error":"key_invalid"'; eq "key gone: no plaintext" "$OUT" ""

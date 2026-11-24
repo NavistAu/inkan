@@ -15,7 +15,7 @@ $(APP): $(SOURCES) Info.plist
 	mkdir -p $(APP)/Contents/MacOS
 	swiftc -O -target $(TARGET) -module-name inkan $(FRAMEWORKS) -o $(APP)/Contents/MacOS/inkan $(SOURCES)
 	cp Info.plist $(APP)/Contents/Info.plist
-	codesign --force --sign - $(APP)
+	codesign --force --options runtime --sign - $(APP)
 
 # The test build swaps main.swift for Tests/, and compiles in the software key.
 build/inkan-test: $(SOURCES) $(wildcard Tests/*.swift)

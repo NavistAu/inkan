@@ -30,7 +30,7 @@ private let master = theHeader
 func scenarios() -> [Scenario] {
     let my = "my.1password.com"
     func s(_ name: String, _ u: Use?, _ c: Caller, _ st: CallerStatus, h: Header = master, error: ErrorState? = nil, contrast: Bool = false) -> Scenario {
-        Scenario(name: name, model: panelModel(header: h, use: u, caller: c, status: st), error: error, contrast: contrast)
+        Scenario(name: name, model: panelModel(headers: [h], use: u, caller: c, status: st), error: error, contrast: contrast)
     }
     let one = use([i(my, "Private", "hitsu-test", "password")])
     let seven = use([i(my, "Infra", "cloudflare-api", "token"), i(my, "Infra", "b2-backup", "keyID"), i(my, "Infra", "b2-backup", "applicationKey"),

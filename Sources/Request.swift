@@ -7,6 +7,7 @@ import Foundation
 let maxStdin = 1 << 20
 let maxItems = 200
 let maxCommand = 32
+let maxBlobs = 32
 let maxRawString = 4096
 let verbs = ["read", "write", "sign", "decrypt"]
 
@@ -24,7 +25,8 @@ struct Use: Equatable {
 }
 
 struct Request {
-    var blob: Data
+    var blobs: [Data]
+    var many: Bool     // asked with "blobs": the answer is a JSON array
     var use: Use?
 }
 
@@ -51,14 +53,20 @@ private func isBool(_ v: Any) -> Bool { (v as? NSNumber).map { CFGetTypeID($0) =
 func parseRequest(_ data: Data) throws -> Request {
     guard data.count <= maxStdin else { throw bad("request is too large") }
     guard let any = try? JSONSerialization.jsonObject(with: data) else { throw bad("not JSON") }
-    let top = try object(any, "request", allowed: ["v", "blob", "use", "scope"])
+    let top = try object(any, "request", allowed: ["v", "blob", "blobs", "use", "scope"])
 
     guard let v = top["v"] as? NSNumber, !isBool(v), v == 1 else { throw bad("v must be 1") }
-    let b64 = try string(top, "blob", required: true)!
-    guard let blob = Data(base64Encoded: b64), !blob.isEmpty else { throw bad("blob is not base64") }
+    let many = top["blobs"] != nil
+    guard !many || top["blob"] == nil else { throw bad("blob or blobs, not both") }
+    let list = many ? top["blobs"] as? [String] : [try string(top, "blob", required: true)!]
+    guard let list, (1...maxBlobs).contains(list.count) else { throw bad("blobs must be 1 to \(maxBlobs) strings") }
+    let blobs = try list.map { b64 -> Data in
+        guard let d = Data(base64Encoded: b64), !d.isEmpty else { throw bad("blob is not base64") }
+        return d
+    }
     if let scope = try string(top, "scope"), scope != "command" { throw bad("scope must be \"command\"") }
 
-    guard let u = top["use"] else { return Request(blob: blob, use: nil) }
+    guard let u = top["use"] else { return Request(blobs: blobs, many: many, use: nil) }
     let use = try object(u, "use", allowed: ["verb", "service", "items", "everything", "for", "command"])
     guard let verb = try string(use, "verb", required: true), verbs.contains(verb) else { throw bad("verb must be one of \(verbs.joined(separator: ", "))") }
 
@@ -96,5 +104,5 @@ func parseRequest(_ data: Data) throws -> Request {
     var service = try string(use, "service").map { clean($0) }
     if service?.isEmpty == true { service = nil }
 
-    return Request(blob: blob, use: Use(verb: verb, service: service, items: items, everything: everything, forName: forName, command: command))
+    return Request(blobs: blobs, many: many, use: Use(verb: verb, service: service, items: items, everything: everything, forName: forName, command: command))
 }

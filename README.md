@@ -7,11 +7,13 @@ Design: [docs/design/sealing-helper.md](docs/design/sealing-helper.md).
 ```
 inkan key new|list|rm [id]                                # key new never prompts
 inkan seal --label L --class master|secret [--key id]     # stdin -> blob (base64); never prompts
+           [--service S --account A --vault V] [--lock]
 inkan open                                                # stdin: request JSON; stdout: plaintext
 ```
 
 Exit: 0 ok; 1 helper failed (`internal`, `bad_blob`); 2 malformed request (`bad_request`);
-3 nobody approved (`cancelled`, `timeout`, `unavailable`); 4 key gone (`key_invalid`).
+3 nobody approved (`cancelled`, `timeout`, `unavailable`); 4 key gone (`key_invalid`) or
+not the program it was sealed for (`wrong_caller`).
 The error is one JSON line on stderr.
 
 ## Build
@@ -24,6 +26,20 @@ scripts/try.sh   # by hand, with Touch ID, on a throwaway key (see the top of th
 ```
 
 Needs the Xcode Command Line Tools. No Xcode project, no dependencies, macOS 12 or later.
+
+## What a seal can tie down
+
+- `--service --account --vault`: where the secret belongs. `open` then refuses a use that names
+  any other vault, so the vault in the window is the sealed one, not the caller's word. The item
+  still is.
+- `--lock`: only the program that sealed it may open it; any other is refused, with no window.
+  It is tied to the caller's designated requirement: for an ad hoc signature, that exact build.
+  A caller that exec'd after starting inkan is refused too, as it may have become the program.
+
+`open` takes `blob`, or `blobs` (several, under one touch; the answer is a JSON array of base64).
+
+Not stopped: a program running as you that replaces inkan itself, or uses the key's handle with a
+prompt of its own. It still needs your finger.
 
 ## Data
 

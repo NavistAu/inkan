@@ -74,6 +74,41 @@ func checkSignature(pid: pid_t) -> Signature {
     return .valid(cdhash: hex(unique), adHoc: flags & SecCodeSignatureFlags.adhoc.rawValue != 0, team: d[kSecCodeInfoTeamIdentifier as String] as? String)
 }
 
+/// The requirement that names the code the caller runs now: its designated requirement, which
+/// for an ad hoc signature is that exact build. Nil for a caller nothing can be tied to.
+func requirement(of c: Caller) -> String? {
+    var code: SecCode?, stat: SecStaticCode?, req: SecRequirement?, text: CFString?
+    guard c.verified, !c.runsScripts, case .valid = c.signature,
+          SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: c.pid] as CFDictionary, [], &code) == errSecSuccess, let code,
+          SecCodeCopyStaticCode(code, [], &stat) == errSecSuccess, let stat,
+          SecCodeCopyDesignatedRequirement(stat, [], &req) == errSecSuccess, let req,
+          SecRequirementCopyString(req, [], &text) == errSecSuccess, let text,
+          meets(c, text as String) else { return nil }
+    return text as String
+}
+
+/// True only if the caller is verified and the code it runs meets the requirement.
+func meets(_ c: Caller, _ requirement: String) -> Bool {
+    var code: SecCode?, req: SecRequirement?
+    guard c.verified, !c.runsScripts, SecRequirementCreateWithString(requirement as CFString, [], &req) == errSecSuccess, let req,
+          SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: c.pid] as CFDictionary, [], &code) == errSecSuccess, let code,
+          SecCodeCheckValidity(code, [], req) == errSecSuccess else { return false }
+    return stillThere(c) && !swapped(parent: c.pid)
+}
+
+/// The kernel counts a process's execs (idversion), and gives a child the count its parent had
+/// when it started it. A parent that has exec'd since is not the program that asked: it could
+/// have started us, then become the trusted one. Unreadable counts as swapped.
+func swapped(parent: pid_t) -> Bool {
+    // proc_uniqidentifierinfo, private: uuid 16, uniqueid 8, puniqueid 8, idversion 4, orig_ppidversion 4, reserved 16.
+    func info(_ pid: pid_t) -> [UInt8]? {
+        var b = [UInt8](repeating: 0, count: 56)
+        return proc_pidinfo(pid, 17, 0, &b, 56) == 56 ? b : nil
+    }
+    guard let me = info(getpid()), let p = info(parent) else { return true }
+    return me[24..<32] != p[16..<24] || me[36..<40] != p[32..<36]
+}
+
 let shells: Set<String> = ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "env"]
 let interpreters: Set<String> = ["python", "pythonw", "node", "nodejs", "deno", "bun", "ruby", "perl", "php", "lua", "luajit", "osascript",
                                  "java", "pwsh", "powershell", "tclsh", "wish", "rscript", "swift"]
@@ -160,7 +195,7 @@ func resolveCaller() -> Caller {
     let sig = checkSignature(pid: pid)
     let links = chain(from: pid)
     // Still the same process after all that? A parent that exited has been replaced by launchd.
-    guard getppid() == pid, procInfo(pid)?.start == info.start else { return unknown }
+    guard getppid() == pid, procInfo(pid)?.start == info.start, !swapped(parent: pid) else { return unknown }
     return Caller(pid: pid, start: info.start, path: path, signature: sig, chain: links, verified: true, runsScripts: inkan.runsScripts(path))
 }
 

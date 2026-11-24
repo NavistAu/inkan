@@ -4,14 +4,14 @@ import Foundation
 enum Fail: Error {
     case `internal`(String), badBlob(String), badRequest(String)
     case cancelled, timeout, unavailable(String)
-    case keyInvalid(String)
+    case keyInvalid(String), wrongCaller(String)
 
     var code: Int32 {
         switch self {
         case .internal, .badBlob: return 1
         case .badRequest: return 2
         case .cancelled, .timeout, .unavailable: return 3
-        case .keyInvalid: return 4
+        case .keyInvalid, .wrongCaller: return 4
         }
     }
     var name: String {
@@ -23,11 +23,13 @@ enum Fail: Error {
         case .timeout: return "timeout"
         case .unavailable: return "unavailable"
         case .keyInvalid: return "key_invalid"
+        case .wrongCaller: return "wrong_caller"
         }
     }
     var detail: String {
         switch self {
         case .internal(let m), .badBlob(let m), .badRequest(let m), .unavailable(let m), .keyInvalid(let m): return m
+        case .wrongCaller(let by): return "sealed for the build of \(by) that sealed it, and the caller is not that"
         case .cancelled: return "not approved"
         case .timeout: return "no approval within 60 s"
         }
@@ -48,7 +50,7 @@ func readStdin(limit: Int) throws -> Data {
 
 func out(_ d: Data) { FileHandle.standardOutput.write(d) }
 
-private func usage() -> Fail { .badRequest("usage: inkan key new|list|rm ID | seal --label L --class master|secret [--key ID] | open") }
+private func usage() -> Fail { .badRequest("usage: inkan key new|list|rm ID | seal --label L --class master|secret [--key ID] [--service S --account A --vault V] [--lock] | open") }
 
 /// Runs one command and returns the exit status. The error goes to stderr as one JSON line.
 func runCLI(_ args: [String]) -> Int32 {
@@ -85,20 +87,30 @@ private func dispatch(_ a: [String]) throws {
 }
 
 private func seal(_ a: [String]) throws {
+    let caller = resolveCaller()
     var label: String?, cls: String?, key: String?
+    var service: String?, account: String?, vault: String?, lock = false
     var i = 0
     while i < a.count {
+        if a[i] == "--lock" { lock = true; i += 1; continue }
         guard i + 1 < a.count else { throw usage() }
         switch a[i] {
         case "--label": label = a[i + 1]
         case "--class": cls = a[i + 1]
         case "--key": key = a[i + 1]
+        case "--service": service = clean(a[i + 1])
+        case "--account": account = clean(a[i + 1])
+        case "--vault": vault = clean(a[i + 1])
         default: throw usage()
         }
         i += 2
     }
     guard let label, let cls, ["master", "secret"].contains(cls) else { throw usage() }
     guard !label.isEmpty, clean(label) == label else { throw Fail.badRequest("label must be one printable line of at most 64 characters") }
+    let placed = [service, account, vault].compactMap { $0 }
+    guard placed.isEmpty || (placed.count == 3 && service != "" && vault != "") else { throw usage() }
+    let requires = lock ? requirement(of: caller) : nil
+    guard !lock || requires != nil else { throw Fail.badRequest("--lock needs a signed caller that is not a shell or interpreter") }
     let plain = try readStdin(limit: maxPlaintext)
 
     let ks = try KeyStore()
@@ -107,7 +119,8 @@ private func seal(_ a: [String]) throws {
     guard let idData = Data(hexString: id) else { throw Fail.badRequest("not a key id") }
     let pub = try ks.load(idData).publicX963
     let by = clean(parentPath().map { ($0 as NSString).lastPathComponent } ?? "unknown")
-    let header = Header(label: label, cls: cls, sealedBy: by, created: ISO8601DateFormatter().string(from: Date()))
+    let header = Header(label: label, cls: cls, sealedBy: by, created: ISO8601DateFormatter().string(from: Date()),
+                        service: service, account: account, vault: vault, requires: requires)
     out(try sealBlob(plain, header: header, recipient: pub).base64EncodedData() + Data("\n".utf8))
 }
 

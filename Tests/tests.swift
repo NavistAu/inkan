@@ -206,6 +206,31 @@ func registerBlobTests() {
         // A key that is not the blob's.
         check(fails("bad_blob") { try openBlob(try parseBlob(blob), with: k2) }, "another key opened the blob")
     }
+    test("a vault, an account and a lock are sealed in, and cannot be changed") {
+        let key = try backend.load(try backend.create(), context: nil)
+        let h = Header(label: "1Password", cls: "master", sealedBy: "ffsop", created: "x", service: "1Password", account: "my", vault: "Infra", requires: "cdhash H\"00\"")
+        let blob = try sealBlob(Data("k".utf8), header: h, recipient: key.publicX963)
+        check(try! parseBlob(blob).header == h, "round trip")
+        var t = blob
+        t.replaceSubrange(t.range(of: Data("Infra".utf8))!, with: Data("Other".utf8))
+        check(fails("bad_blob") { try openBlob(try parseBlob(t), with: key) }, "another vault's name opened")
+        var cut = blob    // "requires" renamed to another key: the lock is gone, as parsed
+        cut.replaceSubrange(cut.range(of: Data("\"requires\"".utf8))!, with: Data("\"account\" ".utf8))
+        check(fails("bad_blob") { try openBlob(try parseBlob(cut), with: key) }, "a lock taken out opened")
+    }
+    test("the use must say exactly the vaults sealed in") {
+        func h(_ v: String?, _ a: String = "my") -> Header { Header(label: "1Password", cls: "master", sealedBy: "ffsop", created: "x", service: v == nil ? nil : "1Password", account: v == nil ? nil : a, vault: v) }
+        func u(_ vs: [String], _ a: String = "my") -> Use { var x = use(vs.map { item(vault: $0, account: a) }); x.service = "Elsewhere"; return x }
+        check(try! bind(u(["Infra"]), to: [h("Infra")])!.service == "1Password", "the service is the sealed one")
+        check((try? bind(u(["Infra", "Private"]), to: [h("Infra"), h("Private")])) != nil, "two vaults")
+        for (vs, hs) in [(["Private"], [h("Infra")]), (["Infra"], [h("Infra"), h("Private")]), (["Infra", "Private"], [h("Infra")]), (["Infra"], [h("Infra", "work")]), (["Infra"], [h("Infra"), h(nil)])] {
+            check(fails("bad_request") { try bind(u(vs), to: hs) }, "\(vs) against \(hs.map { $0.vault ?? "-" })")
+        }
+        check(try! bind(u(["X"]), to: [h(nil)])!.service == "Elsewhere", "an unplaced blob is the caller's word, as before")
+        check(fails("bad_request") { try bind(u(["X"]), to: [h(nil), h(nil)]) }, "several unplaced blobs")
+        let m = panelModel(headers: [h("Infra"), h("Private")], use: try bind(nil, to: [h("Infra"), h("Private")]), caller: fakeCaller(), status: known)
+        check(m.groups.map(\.place) == ["1Password › Infra", "1Password › Private"], "everything still names the vaults: \(m.groups.map(\.place))")
+    }
     test("keys: new, default, list, rm") {
         _ = freshDir()
         let ks = try KeyStore()
@@ -314,7 +339,7 @@ func registerDecideTests() {
         check(assess(zsh, seen: seen) == .script, "known by hash despite running scripts")
         let (l, f) = decide(use: use([item()]), status: .script)
         check(l == .full && f.map(\.word) == ["script"], "\(l) \(f.map(\.word))")
-        let m = panelModel(header: theHeader, use: use([item()]), caller: zsh, status: .script)
+        let m = panelModel(headers: [theHeader], use: use([item()]), caller: zsh, status: .script)
         check(m.level == .full && m.tree.contains { $0.tag == "script" }, "\(m.tree)")
     }
     test("shells and interpreters are recognised by the resolved executable, not a name prefix") {
@@ -339,21 +364,21 @@ func registerDecideTests() {
                    ChainLink(name: "claude", path: "/v/2.1.330", interpreter: false, session: "demo-app-21", place: "~/ws/app"),
                    ChainLink(name: "shuhi", path: "/y", interpreter: false), ChainLink(name: "shuhi", path: "/y", interpreter: false),
                    ChainLink(name: "ffsop", path: c.path!, interpreter: false)]
-        let m = panelModel(header: theHeader, use: use([item(1)]), caller: c, status: known)
+        let m = panelModel(headers: [theHeader], use: use([item(1)]), caller: c, status: known)
         check(m.tree.map(\.name) == ["Ghostty", "claude", "shuhi", "ffsop", "hitsu"], "\(m.tree.map(\.name))")
         check(m.tree[1].session == "demo-app-21" && m.tree[1].place == "~/ws/app" && m.tree[1].strong, "the agent")
         check(m.tree.allSatisfy { $0.tag == nil } && m.level == .narrow, "a known caller has no tag")
-        let n = panelModel(header: theHeader, use: use([item(1)]), caller: c, status: .new)
+        let n = panelModel(headers: [theHeader], use: use([item(1)]), caller: c, status: .new)
         check(n.level == .full && n.tree.filter { $0.tag != nil }.map(\.name) == ["ffsop"], "the tag is on the caller, not on a name it gave")
         c.path = "/bin/zsh"
-        let z = panelModel(header: theHeader, use: use([item(1)]), caller: c, status: .script)
+        let z = panelModel(headers: [theHeader], use: use([item(1)]), caller: c, status: .script)
         check(z.tree.first { $0.tag == "script" }?.name == "zsh", "a shell that calls directly is shown")
     }
     test("the tree folds what is not important, and never a flagged program") {
         func shown(_ names: [String], agent: Bool, _ st: CallerStatus) -> [String] {
             var c = fakeCaller()
             c.chain = names.map { ChainLink(name: $0, path: $0 == "ffsop" ? c.path! : "/x/" + $0, interpreter: false, session: agent && $0 == "claude" ? "s" : nil) }
-            return panelModel(header: theHeader, use: use([item(1)]), caller: c, status: st).tree.filter(\.important).map(\.name)
+            return panelModel(headers: [theHeader], use: use([item(1)]), caller: c, status: st).tree.filter(\.important).map(\.name)
         }
         check(shown(["Ghostty", "zsh", "claude", "task", "ffsop"], agent: true, known) == ["claude", "hitsu"], "with an agent: the agent and whom it is for")
         check(shown(["Hammerspoon", "shuhi", "ffsop"], agent: false, known) == ["Hammerspoon", "hitsu"], "without: the app it began in")
@@ -403,22 +428,22 @@ func registerDecideTests() {
         check(agentSession(pid: 78, start: 1, home: d.path) == nil, "no file")
     }
     test("what and where: items by place, and Everything when it is, or nothing is stated") {
-        let m = panelModel(header: theHeader, use: use([item(1), item(2, vault: "Infra"), item(3)]), caller: fakeCaller(), status: known)
+        let m = panelModel(headers: [theHeader], use: use([item(1), item(2, vault: "Infra"), item(3)]), caller: fakeCaller(), status: known)
         check(m.groups.map(\.place) == ["1Password › Private", "1Password › Infra"] && m.groups[0].rows.count == 2, "\(m.groups)")
         check(m.groups[0].rows[0] == ItemRow(item: "item1", field: "password"), "item and field")
-        let two = panelModel(header: theHeader, use: use([item(1), item(2, account: "work.1password.com")]), caller: fakeCaller(), status: known)
+        let two = panelModel(headers: [theHeader], use: use([item(1), item(2, account: "work.1password.com")]), caller: fakeCaller(), status: known)
         check(two.groups.map(\.place) == ["1Password › my.1password.com › Private", "1Password › work.1password.com › Private"], "accounts: \(two.groups.map(\.place))")
         for u in [use([], everything: true), use([item(1)], everything: true), nil] {
-            let e = panelModel(header: theHeader, use: u, caller: fakeCaller(), status: known)
+            let e = panelModel(headers: [theHeader], use: u, caller: fakeCaller(), status: known)
             check(e.everything && e.level == .full && e.groups == [Group(service: theHeader.label, account: "", vault: "", rows: [ItemRow(item: "Everything", field: "")])], "everything: \(e.groups)")
         }
-        let many = panelModel(header: theHeader, use: use((1...7).map { item($0) }), caller: fakeCaller(), status: known)
+        let many = panelModel(headers: [theHeader], use: use((1...7).map { item($0) }), caller: fakeCaller(), status: known)
         check(many.heading == "7 secrets", "\(String(describing: many.heading))")
     }
     test("the model: shows only cleaned strings") {
         var c = fakeCaller()
         c.path = "/x/\u{202E}evil"
-        let m = panelModel(header: theHeader, use: use([item(1)]), caller: c, status: .new)
+        let m = panelModel(headers: [theHeader], use: use([item(1)]), caller: c, status: .new)
         check(!m.tree.map(\.name).joined().unicodeScalars.contains("\u{202E}"), "bidi in the asker's name")
     }
 }
@@ -443,6 +468,15 @@ func registerCallerTests() {
         let got = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         check(got.contains("bash hello.sh") && !got.contains("hunter2"), "a shell shows its script and no other argument: \(got)")
         check(isInterpreter("python3.12") && isInterpreter("node") && !isInterpreter("ffsop"), "interpreters")
+    }
+    test("a caller that became another program after starting us is not verified") {
+        let me = CommandLine.arguments[0], p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: me)
+        p.arguments = ["swap", me, me, "probe", "late"]
+        p.standardOutput = out
+        try p.run()
+        let got = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        check(got == "verified=false\n", "got \(got)")
     }
     test("a caller that has exited fails closed") {
         // A background child outlives its shell: when it runs, launchd is its parent.
@@ -469,7 +503,7 @@ func registerCallerTests() {
 
 func offscreenPrompt(level: Level = .narrow, caller: Caller? = nil, auth: @escaping Prompt.Authenticate, unseal: @escaping (LAContext) throws -> Data = { _ in Data("plain".utf8) }) -> Prompt {
     let c = caller ?? resolveCaller()
-    let model = panelModel(header: theHeader, use: use([item()]), caller: c, status: level == .full ? .new : known)
+    let model = panelModel(headers: [theHeader], use: use([item()]), caller: c, status: level == .full ? .new : known)
     let p = Prompt(model: model, sealedBy: "ffsop", caller: c, authenticate: auth, unseal: unseal)
     p.offscreen = true
     return p

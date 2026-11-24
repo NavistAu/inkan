@@ -17,6 +17,11 @@ struct Header: Equatable {
     var cls: String // "master": opens other things; "secret"
     var sealedBy: String
     var created: String
+    // Where the sealed secret belongs, and the code that may have it, if sealed with them.
+    var service: String? = nil
+    var account: String? = nil
+    var vault: String? = nil
+    var requires: String? = nil // a code requirement the direct caller must meet
 }
 
 struct ParsedBlob {
@@ -31,16 +36,23 @@ func keyID(of pub: Data) -> Data { Data(SHA256.hash(data: pub).prefix(keyIDLengt
 func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
 
 private func encodeHeader(_ h: Header) throws -> Data {
-    try JSONSerialization.data(withJSONObject: ["label": h.label, "class": h.cls, "sealed_by": h.sealedBy, "created": h.created], options: [.sortedKeys])
+    var o = ["label": h.label, "class": h.cls, "sealed_by": h.sealedBy, "created": h.created]
+    o["service"] = h.service
+    o["account"] = h.account
+    o["vault"] = h.vault
+    o["requires"] = h.requires
+    return try JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
 }
 
 private func decodeHeader(_ d: Data) throws -> Header {
-    guard let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], Set(o.keys) == ["label", "class", "sealed_by", "created"],
+    guard let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], Set(o.keys).isSubset(of: ["label", "class", "sealed_by", "created", "service", "account", "vault", "requires"]),
           let label = o["label"] as? String, let cls = o["class"] as? String, ["master", "secret"].contains(cls),
           let by = o["sealed_by"] as? String, let created = o["created"] as? String,
-          [label, by, created].allSatisfy({ $0.utf8.count <= maxRawString }), !label.isEmpty
+          let text = o as? [String: String], !label.isEmpty,
+          text["vault"] == nil || (text["service"] != nil && text["account"] != nil),
+          text.allSatisfy({ $0.value.utf8.count <= maxRawString }), ["service", "vault", "requires"].allSatisfy({ text[$0] != "" })
     else { throw Fail.badBlob("bad header") }
-    return Header(label: label, cls: cls, sealedBy: by, created: created)
+    return Header(label: label, cls: cls, sealedBy: by, created: created, service: text["service"], account: text["account"], vault: text["vault"], requires: text["requires"])
 }
 
 private func kek(_ shared: SharedSecret, eph: Data, pub: Data, aad: Data) -> SymmetricKey {

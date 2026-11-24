@@ -11,7 +11,17 @@ if args.count > 2 && args[1] == "spawn" {   // a caller that is not a shell: run
     p.waitUntilExit()
     exit(p.terminationStatus)
 }
+if args.count > 3 && args[1] == "swap" {   // starts the rest as its child, then becomes args[2], as an impostor would
+    var pid: pid_t = 0
+    var argv: [UnsafeMutablePointer<CChar>?] = args[3...].map { strdup($0) } + [nil]
+    posix_spawn(&pid, args[3], nil, nil, &argv, environ)
+    var next: [UnsafeMutablePointer<CChar>?] = [strdup(args[2]), strdup("nap"), nil]
+    execv(args[2], &next)
+    exit(1)
+}
+if args.count > 1 && args[1] == "nap" { sleep(2); exit(0) }
 if args.count > 1 && args[1] == "probe" {
+    if args.count > 2 { usleep(500_000) }
     let c = resolveCaller()
     print("verified=\(c.verified)" + (c.verified ? " name=\(c.name) chain=" + c.chain.map { [$0.name, $0.session ?? $0.script ?? "", $0.place ?? ""].filter { !$0.isEmpty }.joined(separator: " ") }.joined(separator: " > ") : ""))
     exit(0)

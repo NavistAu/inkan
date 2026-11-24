@@ -22,16 +22,33 @@ func windowServerAvailable() -> Bool {
     return (d["kCGSSessionOnConsoleKey"] as? Bool ?? true) && !(d["CGSSessionScreenIsLocked"] as? Bool ?? false)
 }
 
+/// Secrets sealed for one program are not offered to any other: no window, nothing to approve.
+func refuse(_ caller: Caller, _ headers: [Header]) throws {
+    for h in headers { if let r = h.requires, !meets(caller, r) { throw Fail.wrongCaller(clean(h.sealedBy)) } }
+}
+
 func openCommand() throws {
     let caller = resolveCaller()          // first: the parent is resolved once, at the start
     guard caller.pid > 1 else { throw Fail.cancelled }   // already orphaned: nobody to answer
     let req = try parseRequest(try readStdin(limit: maxStdin))
-    let blob = try parseBlob(req.blob)
+    let blobs = try req.blobs.map { try parseBlob($0) }
+    let headers = blobs.map(\.header)
+    let use = try bind(req.use, to: headers)
+    try refuse(caller, headers)
     let keys = try KeyStore()
-    _ = try keys.load(blob.keyID)         // a key that is gone is exit 4, before any window
+    for b in blobs { _ = try keys.load(b.keyID) }         // a key that is gone is exit 4, before any window
     try acquirePromptLock(for: caller)
 
-    let unseal: (LAContext) throws -> Data = { ctx in try openBlob(blob, with: try keys.load(blob.keyID, context: ctx)) }
+    let unseal: (LAContext) throws -> Data = { ctx in
+        try refuse(caller, headers)       // it may have changed while the window was up
+        var loaded: [Data: Agreer] = [:]  // one key object for all its blobs
+        let plains = try blobs.map { b -> Data in
+            let key = try loaded[b.keyID] ?? keys.load(b.keyID, context: ctx)
+            loaded[b.keyID] = key
+            return try openBlob(b, with: key)
+        }
+        return req.many ? try JSONSerialization.data(withJSONObject: plains.map { $0.base64EncodedString() }) : plains[0]
+    }
     let plain: Data
     #if TEST
     // No window, no Touch ID: the test build's own switch, compiled out of the release binary.
@@ -43,8 +60,8 @@ func openCommand() throws {
     #else
     guard windowServerAvailable() else { throw Fail.unavailable("no window server: this is an SSH session or the screen is locked") }
     let status = assess(caller, seen: Seen.load())
-    let model = panelModel(header: blob.header, use: req.use, caller: caller, status: status)
-    plain = try Prompt(model: model, sealedBy: blob.header.sealedBy, caller: caller, authenticate: Prompt.realAuthenticate, unseal: unseal).run().get()
+    let model = panelModel(headers: headers, use: use, caller: caller, status: status)
+    plain = try Prompt(model: model, sealedBy: headers[0].sealedBy, caller: caller, authenticate: Prompt.realAuthenticate, unseal: unseal).run().get()
     #endif
     guard stillThere(caller) else { throw Fail.cancelled }   // it must still be there to read the answer
     try recordSeen(caller)                                   // only now: after an unseal that worked

@@ -80,7 +80,21 @@ DIRECT=1 run_open; rc1=$RC; DIRECT=1 run_open
 grep -q '/zsh' $INKAN_DIR/seen.json && fail "zsh was recorded as a known caller" || pass "zsh is not in seen.json"
 echo "      Look for: '◆ script' both times. If the second did not show it, FAIL."
 
-echo "\n>> Step 8. Removing the key. No prompt should appear."
+echo "\n>> Sealing two vault keys for 'ffsop' alone (no prompt)"
+for v in Infra Private; do
+  printf "key of $v" | $CALLER $APP seal --label 1Password --class master --service 1Password --account my --vault $v --lock >$INKAN_DIR/blob-$v || fail "seal --lock $v"
+done
+two() { printf '{"v":1,"blobs":["%s","%s"],"use":{"verb":"read","items":[{"account":"my","vault":"Infra","item":"cloudflare-api","field":"token"},{"account":"my","vault":"Private","item":"hitsu-test","field":"password"}],"for":"hitsu"}}' "$(cat $INKAN_DIR/blob-Infra)" "$(cat $INKAN_DIR/blob-Private)"; }
+wait_enter "Step 8. Press Enter. TWO vaults in one window. APPROVE ONCE. A second prompt of any kind is a FAIL."
+OUT=$(two | $CALLER $APP open 2>$INKAN_DIR/err); RC=$?
+[[ $RC == 0 && $OUT == "[\"$(printf 'key of Infra' | base64)\",\"$(printf 'key of Private' | base64)\"]" ]] && pass "two vault keys" || { fail "two vaults: exit $RC"; cat $INKAN_DIR/err; }
+print -n "      Was there exactly one touch, and no other prompt? [y/n] "; read -q && pass "one touch" || fail "more than one prompt"; echo
+
+echo "\n>> Step 9. Another program asks for the same keys. No window should appear."
+OUT=$(two | $APP open 2>$INKAN_DIR/err); RC=$?
+[[ $RC == 4 && -z $OUT ]] && grep -q '"wrong_caller"' $INKAN_DIR/err && pass "another program is refused, no window" || { fail "wrong caller: exit $RC, wanted 4"; cat $INKAN_DIR/err; }
+
+echo "\n>> Step 10. Removing the key. No prompt should appear."
 $APP key rm "$($APP key list | cut -d' ' -f1)"
 run_open
 [[ $RC == 4 && -z $OUT ]] && grep -q '"key_invalid"' $INKAN_DIR/err && pass "key gone: exit 4, no window" || { fail "key gone: exit $RC, wanted 4"; cat $INKAN_DIR/err; }
