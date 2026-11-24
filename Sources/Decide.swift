@@ -88,7 +88,10 @@ func groups(_ use: Use) -> [Group] {
     for i in use.items {
         let g = Group(service: use.service ?? "", account: manyAccounts ? i.account : "", vault: i.vault, rows: [])
         let row = ItemRow(item: i.item, field: i.field)
-        if let ix = out.firstIndex(where: { $0.place == g.place }) { out[ix].rows.append(row) } else { out.append(g); out[out.count - 1].rows = [row] }
+        guard let ix = out.firstIndex(where: { $0.place == g.place }) else { out.append(g); out[out.count - 1].rows = [row]; continue }
+        // An item's fields go on its one row.
+        if let k = out[ix].rows.firstIndex(where: { $0.item == row.item && !$0.field.isEmpty && !row.field.isEmpty }) { out[ix].rows[k].field += ", " + row.field }
+        else { out[ix].rows.append(row) }
     }
     return out
 }

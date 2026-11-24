@@ -4,7 +4,7 @@ import AppKit
 // Laid out by hand from a PanelModel with every text measured. Colours come from Palette and
 // are resolved when drawn: one view serves light, dark and Increase Contrast.
 
-let panelWidth: CGFloat = 740
+let panelWidth: CGFloat = 790
 let sideWidth: CGFloat = 250
 let denyHeight: CGFloat = 72
 let maxVisibleRows = 8
@@ -167,7 +167,7 @@ final class PanelView: FillView {
         let s = icon.frame.width
         let t = wrapped(attr(title, ui(19, .semibold), Palette.text), x: x + s + 14, y: 0, width: width - x - s - 14)
         var parts = [t]
-        if let sub, !sub.isEmpty { parts.append(wrapped(attr(sub, ui(15), Palette.secondary), x: x + s + 14, y: 0, width: width - x - s - 14)) }
+        if let sub, !sub.isEmpty { parts.append(wrapped(attr(sub, ui(15), v === content ? Palette.secondary : Palette.field), x: x + s + 14, y: 0, width: width - x - s - 14)) }
         let th = parts.reduce(0) { $0 + $1.frame.height }
         let h = max(56, th + 12)
         icon.frame.origin = NSPoint(x: x, y: y + (h - s) / 2)
@@ -183,75 +183,99 @@ final class PanelView: FillView {
         if glyph.width < 8 || glyph.height < 8 { glyph = NSSize(width: 64, height: 64) }
         let total = model.groups.reduce(0) { $0 + $1.rows.count }
         let single = total == 1
-        let scrolls = total > maxVisibleRows
-        let doc = FlippedView()
-        let dw = w - (scrolls ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) + 4 : 0)
         var y: CGFloat = 0
         if let h = model.heading {
             let l = wrapped(attr("▲ " + h, ui(18, .semibold), Palette.amber), x: 16, y: 0, width: w - 32)
             content.addSubview(l)
             y = l.frame.height + 8
         }
-        var dy: CGFloat = 0, last = ""
-        var slot: NSRect = .zero
-        for g in model.groups {
-            let service = g.service.isEmpty ? "" : g.service + " " + g.account
-            if !g.service.isEmpty, service != last {
-                dy = line(iconView(app: installedApp(g.service) ?? (model.everything ? installedApp(g.service.components(separatedBy: ",")[0]) : nil), symbol: "lock.fill", color: tileColor(g.service), size: 40), g.service, g.account, indent: 0, y: dy, in: doc, width: dw)
-                last = service
-            }
-            if !g.vault.isEmpty {
-                dy = line(VaultIcon((try? dataDir()).flatMap { vaultPicture(g.service, g.vault, in: $0) }, size: 40), g.vault, nil, indent: g.service.isEmpty ? 0 : 1, y: dy, in: doc, width: dw)
-            }
-            for r in g.rows {
-                let s: CGFloat = single ? 58 : 34
-                let x: CGFloat = 16 + (g.vault.isEmpty ? 30 : 60)
-                let tx = x + s + 14
-                let tw = dw - tx - 14 - (single && error == nil ? glyph.width + 14 : 0)
-                let t = wrapped(attr(r.item, ui(single ? 24 : 18, .bold), Palette.text), x: tx, y: 0, width: tw)
-                var parts = [t]
-                if !r.field.isEmpty { parts.append(wrapped(attr(r.field, ui(single ? 18 : 15), Palette.field), x: tx, y: 0, width: tw)) }
-                let th = parts.reduce(0) { $0 + $1.frame.height }
-                let h = max(single ? 100 : 52, th + (single ? 28 : 14))
-                let box = FillView(frame: NSRect(x: 0, y: dy, width: dw, height: h))
-                box.fill = Palette.raised
-                box.radius = 12
-                box.border = model.everything ? Palette.red : nil
-                box.borderWidth = model.everything ? 2 : 1
-                let icon = iconView(app: nil, symbol: model.everything ? "asterisk" : "key.fill", color: model.everything ? Palette.deny : Palette.ns(0x12151B), size: s)
-                icon.frame.origin = NSPoint(x: x, y: (h - s) / 2)
-                box.addSubview(icon)
-                var ty = (h - th) / 2
-                for p in parts { p.frame.origin.y = ty; ty += p.frame.height; box.addSubview(p) }
-                box.setAccessibilityElement(false)
-                doc.addSubview(box)
-                if single { slot = NSRect(x: dw - 14 - glyph.width, y: dy + (h - glyph.height) / 2, width: glyph.width, height: glyph.height) }
-                dy += h + (single ? 0 : 6)
-            }
-            dy += single ? 0 : 6
+        func serviceLine(_ g: Group, _ y: CGFloat, in v: NSView, _ width: CGFloat) -> CGFloat {
+            let app = installedApp(g.service) ?? (model.everything ? installedApp(g.service.components(separatedBy: ",")[0]) : nil)
+            return line(iconView(app: app, symbol: "lock.fill", color: tileColor(g.service), size: 40), g.service, g.account, indent: 0, y: y, in: v, width: width)
         }
-        doc.frame = NSRect(x: 0, y: 0, width: dw, height: dy)
-        if scrolls {
-            let sv = NSScrollView(frame: NSRect(x: 0, y: y, width: w, height: min(dy, 400)))
-            sv.hasVerticalScroller = true
-            sv.autohidesScrollers = false
-            sv.scrollerStyle = .legacy
-            sv.drawsBackground = false
-            sv.borderType = .noBorder
-            sv.documentView = doc
-            sv.setAccessibilityLabel("Items, scrolls")
-            content.addSubview(sv)
-            y += sv.frame.height
+        func vaultLine(_ g: Group, _ size: CGFloat, _ indent: CGFloat, _ y: CGFloat, in v: NSView, _ width: CGFloat) -> CGFloat {
+            line(VaultIcon((try? dataDir()).flatMap { vaultPicture(g.service, g.vault, in: $0) }, size: size), g.vault, nil, indent: indent, y: y, in: v, width: width)
+        }
+        func itemIcon(_ size: CGFloat) -> NSView {
+            iconView(app: nil, symbol: model.everything ? "asterisk" : "key.fill", color: model.everything ? Palette.deny : Palette.ns(0x12151B), size: size)
+        }
+        // The raised box is what one touch releases: the item, or all of them.
+        let box = FillView()
+        box.fill = Palette.raised
+        box.radius = 12
+        box.border = model.everything ? Palette.red : nil
+        box.borderWidth = model.everything ? 2 : 1
+        box.setAccessibilityElement(false)
+        let sensor = error == nil ? glyph.width + 14 : 0
+        var h: CGFloat = 0
+        if single, let g = model.groups.first, let r = g.rows.first {
+            if !g.service.isEmpty { y = serviceLine(g, y, in: content, w) }
+            if !g.vault.isEmpty { y = vaultLine(g, 40, g.service.isEmpty ? 0 : 1, y, in: content, w) }
+            let s: CGFloat = 58, x: CGFloat = 16 + (g.vault.isEmpty ? 30 : 60), tx = x + s + 14, tw = w - tx - 14 - sensor
+            var parts = [wrapped(attr(r.item, ui(24, .bold), Palette.text), x: tx, y: 0, width: tw)]
+            if !r.field.isEmpty { parts.append(wrapped(attr(r.field, ui(18), Palette.field), x: tx, y: 0, width: tw)) }
+            let th = parts.reduce(0) { $0 + $1.frame.height }
+            h = max(100, th + 28)
+            let icon = itemIcon(s)
+            icon.frame.origin = NSPoint(x: x, y: (h - s) / 2)
+            box.addSubview(icon)
+            var ty = (h - th) / 2
+            for p in parts { p.frame.origin.y = ty; ty += p.frame.height; box.addSubview(p) }
         } else {
-            doc.frame.origin.y = y
-            content.addSubview(doc)
-            slot.origin.y += y
-            y += dy
+            let heads = Set(model.groups.map { [$0.service, $0.account] })
+            if heads.count == 1, let g = model.groups.first, !g.service.isEmpty { y = serviceLine(g, y, in: content, w) }
+            let scrolls = total > maxVisibleRows
+            let lw = w - 14 - sensor - (scrolls ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) + 4 : 0)
+            let doc = FlippedView()
+            var dy: CGFloat = 0, last: [String] = []
+            for (n, g) in model.groups.enumerated() {
+                if n > 0 {
+                    let rule = FillView(frame: NSRect(x: 16, y: dy + 6, width: lw - 16, height: 1))
+                    rule.fill = Palette.line
+                    rule.borderWidth = 0
+                    rule.setAccessibilityElement(false)
+                    doc.addSubview(rule)
+                    dy += 13
+                }
+                if heads.count > 1, !g.service.isEmpty, last != [g.service, g.account] { dy = serviceLine(g, dy, in: doc, lw) }
+                last = [g.service, g.account]
+                if !g.vault.isEmpty { dy = vaultLine(g, 32, 0, dy, in: doc, lw) }
+                for r in g.rows {
+                    let s: CGFloat = 28, x: CGFloat = g.vault.isEmpty ? 16 : 62, tx = x + s + 12
+                    let a = attr(r.item, ui(18, .bold), Palette.text)
+                    if !r.field.isEmpty { a.append(attr("  " + r.field, ui(16), Palette.field)) }
+                    let t = wrapped(a, x: tx, y: 0, width: lw - tx)
+                    let rh = max(40, t.frame.height + 10)
+                    let icon = itemIcon(s)
+                    icon.frame.origin = NSPoint(x: x, y: dy + (rh - s) / 2)
+                    t.frame.origin.y = dy + (rh - t.frame.height) / 2
+                    doc.addSubview(icon)
+                    doc.addSubview(t)
+                    dy += rh
+                }
+            }
+            doc.frame = NSRect(x: 0, y: 0, width: lw, height: dy)
+            if scrolls {
+                let sv = NSScrollView(frame: NSRect(x: 0, y: 8, width: w - 14 - sensor, height: min(dy, 400)))
+                sv.hasVerticalScroller = true
+                sv.autohidesScrollers = false
+                sv.scrollerStyle = .legacy
+                sv.drawsBackground = false
+                sv.borderType = .noBorder
+                sv.documentView = doc
+                sv.setAccessibilityLabel("Items, scrolls")
+                box.addSubview(sv)
+                h = sv.frame.height + 16
+            } else {
+                doc.frame.origin.y = 8
+                box.addSubview(doc)
+                h = max(100, dy + 16)
+            }
         }
-        if !single {
-            slot = NSRect(x: w - 14 - glyph.width, y: y + 10, width: glyph.width, height: glyph.height)
-            y += glyph.height + 10
-        }
+        box.frame = NSRect(x: 0, y: y, width: w, height: h)
+        content.addSubview(box)
+        let slot = NSRect(x: w - 14 - glyph.width, y: y + (h - glyph.height) / 2, width: glyph.width, height: glyph.height)
+        y += h
         auth.frame = slot
         auth.isHidden = error != nil
         auth.setAccessibilityLabel("Touch ID. Touch the sensor to allow.")

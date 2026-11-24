@@ -38,7 +38,7 @@ Nothing else.
 
 ### Layout
 
-740 pt wide, no title bar. Chosen by the user from a gallery ("Graphite").
+790 pt wide, no title bar. Chosen by the user from a gallery ("Graphite").
 
 1. **Left, the tree as one line**, with app icons. Always shown: the agent (a
    Claude Code process, by session name and folder, from
@@ -49,8 +49,9 @@ Nothing else.
    hash are its tooltip.
 2. **Right, the place**: the service with its app icon, the vault inside it (its
    picture from `icons/<service>/<vault>.png` in the data directory, else a dial), the
-   item inside that, in a raised box with the sensor. Several items get a box
-   each, scrolling past 8, with the sensor below. "Everything" when the use is
+   item inside that, in a raised box with the sensor. Several items share
+   one box with the sensor, split by vault, an item's fields on its one row,
+   scrolling past 8. "Everything" when the use is
    everything or not stated.
 3. **DENY**, a red bar across the bottom that is the only button, its label under
    the sensor. Until the sensor is live a countdown stands in its place; a line over the bar runs down
