@@ -25,8 +25,12 @@ build/inkan-test: $(SOURCES) $(wildcard Tests/*.swift)
 
 test: build/inkan-test $(APP)
 	build/inkan-test selftest
+	Tests/e2e.sh build/inkan-test
 	@! strings $(APP)/Contents/MacOS/inkan | grep -q -e SoftKey -e SoftBackend -e INKAN_TEST || { echo "FAIL  test code is in the release binary"; exit 1; }
 	@echo "PASS  no test code in the release binary"
+
+render: build/inkan-test
+	build/inkan-test render build/render
 
 clean:
 	rm -rf build

@@ -1,0 +1,72 @@
+import AppKit
+
+// The palette, exactly as the design document's table. Text is at least 7:1
+// (WCAG AAA) on both the panel and the box behind it, in light and dark; there is
+// no fainter tier. Increase Contrast swaps in pure black or white text.
+
+struct Scheme {
+    var panel, box, raised, text, secondary, accent, field, amber, red: UInt32
+}
+
+enum Palette {
+    static let dark = Scheme(panel: 0x1C1C1E, box: 0x2A2D34, raised: 0x3A404B, text: 0xF5F5F7, secondary: 0xC7C7CC, accent: 0x8FD3FF, field: 0xCFE8FF, amber: 0xFFD479, red: 0xFFB3AB)
+    static let light = Scheme(panel: 0xFFFFFF, box: 0xF2F2F4, raised: 0xE3E7EE, text: 0x1D1D1F, secondary: 0x48484D, accent: 0x0B4A75, field: 0x0B3F66, amber: 0x6B4300, red: 0x8C1D18)
+    static let darkContrast = Scheme(panel: 0x000000, box: 0x1C1C1E, raised: 0x3A404B, text: 0xFFFFFF, secondary: 0xFFFFFF, accent: 0xFFFFFF, field: 0xFFFFFF, amber: 0xFFD479, red: 0xFFB3AB)
+    static let lightContrast = Scheme(panel: 0xFFFFFF, box: 0xFFFFFF, raised: 0xE3E7EE, text: 0x000000, secondary: 0x000000, accent: 0x000000, field: 0x000000, amber: 0x6B4300, red: 0x8C1D18)
+
+    /// The render command sets this; in the app it follows the system setting.
+    static var increaseContrastOverride: Bool?
+    static var increaseContrast: Bool { increaseContrastOverride ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
+
+    static func ns(_ hex: UInt32, alpha: CGFloat = 1) -> NSColor {
+        NSColor(srgbRed: CGFloat(hex >> 16 & 0xff) / 255, green: CGFloat(hex >> 8 & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
+    }
+
+    static func scheme(dark isDark: Bool) -> Scheme {
+        switch (isDark, increaseContrast) {
+        case (true, false): return dark
+        case (false, false): return light
+        case (true, true): return darkContrast
+        case (false, true): return lightContrast
+        }
+    }
+
+    /// A colour that picks its value when drawn, from the view's appearance.
+    static func role(_ pick: @escaping (Scheme) -> UInt32) -> NSColor {
+        NSColor(name: nil) { a in ns(pick(scheme(dark: a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua))) }
+    }
+
+    static let panel = role(\.panel), box = role(\.box), raised = role(\.raised), field = role(\.field), text = role(\.text), secondary = role(\.secondary)
+    static let accent = role(\.accent), amber = role(\.amber), red = role(\.red)
+    static let deny = ns(0xA3122B), denyPressed = ns(0x7D0D20)
+    /// Outlines: a fine neutral line, solid text colour with Increase Contrast.
+    static let line = NSColor(name: nil) { a in
+        let d = a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return increaseContrast ? ns(scheme(dark: d).text) : (d ? NSColor(white: 1, alpha: 0.18) : NSColor(white: 0, alpha: 0.18))
+    }
+
+    static func luminance(_ hex: UInt32) -> Double {
+        func lin(_ v: UInt32) -> Double { let c = Double(v) / 255; return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(hex >> 16 & 0xff) + 0.7152 * lin(hex >> 8 & 0xff) + 0.0722 * lin(hex & 0xff)
+    }
+
+    static func ratio(_ a: UInt32, _ b: UInt32) -> Double {
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    /// Every text colour on the panel and on the box: name and ratio.
+    static func contrastPairs() -> [(String, Double)] {
+        var out: [(String, Double)] = []
+        for (name, s) in [("dark", dark), ("light", light), ("dark+contrast", darkContrast), ("light+contrast", lightContrast)] {
+            for (role, fg) in [("text", s.text), ("secondary", s.secondary), ("accent", s.accent), ("amber", s.amber), ("red", s.red)] {
+                out.append(("\(name) \(role) on panel", ratio(fg, s.panel)))
+                out.append(("\(name) \(role) on box", ratio(fg, s.box)))
+            }
+            out.append(("\(name) text on raised", ratio(s.text, s.raised)))
+            out.append(("\(name) field on raised", ratio(s.field, s.raised)))
+        }
+        out.append(("white on deny", ratio(0xFFFFFF, 0xA3122B)))
+        return out
+    }
+}

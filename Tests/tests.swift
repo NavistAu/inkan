@@ -1,5 +1,7 @@
+import AppKit
 import CryptoKit
 import Foundation
+import LocalAuthentication
 
 // Self-tests, run by `build/inkan-test selftest`. None asks for Touch ID: keys are
 // software keys (Sources/Keys.swift, TEST only).
@@ -49,6 +51,10 @@ func registerTests() {
     registerSanitiseTests()
     registerRequestTests()
     registerBlobTests()
+    registerDecideTests()
+    registerCallerTests()
+    registerPromptTests()
+    registerLayoutTests()
 }
 
 // MARK: sanitising
@@ -221,5 +227,333 @@ func registerBlobTests() {
         try FileManager.default.removeItem(at: ks.dir.appendingPathComponent(a + ".key"))
         try FileManager.default.copyItem(at: ks.dir.appendingPathComponent(b + ".key"), to: ks.dir.appendingPathComponent(a + ".key"))
         check(fails("key_invalid") { try ks.load(Data(hexString: a)!) }, "swapped handle")
+    }
+}
+
+// MARK: levels, flags, seen callers
+
+func item(_ n: Int = 1, vault: String = "Private", account: String = "my.1password.com") -> Item {
+    Item(account: account, vault: vault, item: "item\(n)", field: "password")
+}
+func use(_ items: [Item], everything: Bool = false) -> Use {
+    Use(verb: "read", service: "1Password", items: items, everything: everything, forName: "hitsu", command: [])
+}
+let known = CallerStatus.known(count: 212, last: "2026-11-21T10:00:00Z")
+let theHeader = Header(label: "1Password, my.1password.com", cls: "master", sealedBy: "ffsop", created: "2026-01-01T00:00:00Z")
+
+func fakeCaller(_ hash: String? = "3f9c000000000000000000000000000000e21a", path: String = "/Users/me/.local/bin/ffsop") -> Caller {
+    Caller(pid: 100, start: 1, path: path, signature: hash.map { .valid(cdhash: $0, adHoc: true, team: nil) } ?? .invalid("not signed"),
+           chain: [ChainLink(name: "Hammerspoon", path: "/Applications/Hammerspoon.app/x", interpreter: false),
+                   ChainLink(name: "python3", path: "/usr/bin/python3", interpreter: true),
+                   ChainLink(name: "ffsop", path: path, interpreter: false)], verified: true)
+}
+
+func registerDecideTests() {
+    test("a known caller with a few items is Narrow") {
+        for n in [1, 5] {
+            let (l, f) = decide(use: use((1...n).map { item($0) }), status: known)
+            check(l == .narrow && f.isEmpty, "\(n) items: \(l) \(f)")
+        }
+    }
+    test("more than 5 items, several accounts, are Broad with the reason shown") {
+        var (l, f) = decide(use: use((1...6).map { item($0) }), status: known)
+        check(l == .broad && f.map(\.word) == ["6 secrets"], "6 items: \(l) \(f)")
+        (l, f) = decide(use: use([item(1), item(2, account: "work.1password.com")]), status: known)
+        check(l == .broad && f.map(\.word) == ["2 accounts"], "two accounts: \(l) \(f)")
+        (l, f) = decide(use: use((1...12).map { item($0) }), status: known)
+        check(l == .broad, "12 items")
+    }
+    test("a stated use of everything, or none, is Full even from a known caller") {
+        check(decide(use: use([item()], everything: true), status: known).0 == .full, "everything")
+        check(decide(use: use([]), status: known).0 == .full, "no items")
+        let (l, f) = decide(use: nil, status: known)
+        check(l == .full && f.map(\.word) == ["everything"], "no use")
+    }
+    test("an unknown, changed, unsigned or unchecked caller is Full, however small the use") {
+        let cases: [(CallerStatus, String)] = [(.new, "new"), (.changed(lastApproved: "2026-11-21T10:00:00Z"), "changed 21 Nov"),
+                                              (.unsigned("not signed"), "unsigned"), (.unverified, "unknown")]
+        for (st, word) in cases {
+            let (l, f) = decide(use: use([item()]), status: st)
+            check(l == .full && f.map(\.word) == [word], "\(word): \(l) \(f.map(\.word))")
+        }
+    }
+    test("seen callers: new, known after an unseal, changed after a rebuild") {
+        _ = freshDir()
+        let c = fakeCaller()
+        check(assess(c, seen: Seen.load()) == .new, "first sight")
+        try recordSeen(c)
+        try recordSeen(c)
+        guard case .known(let n, _) = assess(c, seen: Seen.load()) else { return check(false, "not known after recording") }
+        check(n == 2, "count \(n)")
+        let rebuilt = fakeCaller("aaaa000000000000000000000000000000bbbb")
+        guard case .changed = assess(rebuilt, seen: Seen.load()) else { return check(false, "a rebuild is not Changed") }
+        check(assess(fakeCaller("cccc", path: "/elsewhere/ffsop"), seen: Seen.load()) == .new, "another path is New, not Changed")
+        let perm = try FileManager.default.attributesOfItem(atPath: Seen.file().path)[.posixPermissions] as? Int
+        check(perm == 0o600, "seen file mode")
+    }
+    test("callers without a valid signature are never recorded or known") {
+        _ = freshDir()
+        try recordSeen(fakeCaller(nil))
+        check(Seen.load().entries.isEmpty, "recorded an unsigned caller")
+        check(assess(fakeCaller(nil), seen: Seen()) == .unsigned("not signed"), "unsigned")
+        check(assess(.unknown, seen: Seen()) == .unverified, "unknown")
+        var c = fakeCaller()
+        c.signature = .unchecked
+        check(assess(c, seen: Seen()) == .unverified, "unchecked")
+    }
+    test("a shell or interpreter caller is always Full and never recorded") {
+        _ = freshDir()
+        var zsh = fakeCaller(path: "/bin/zsh")
+        zsh.runsScripts = true
+        try recordSeen(zsh)
+        try recordSeen(zsh)
+        check(Seen.load().entries.isEmpty, "a script runner was recorded")
+        // even if its hash is somehow in the file, it is not known
+        var seen = Seen()
+        seen.record(cdhash: "3f9c000000000000000000000000000000e21a", path: "/bin/zsh", now: "2026-11-21T10:00:00Z")
+        check(assess(zsh, seen: seen) == .script, "known by hash despite running scripts")
+        let (l, f) = decide(use: use([item()]), status: .script)
+        check(l == .full && f.map(\.word) == ["script"], "\(l) \(f.map(\.word))")
+        let m = panelModel(header: theHeader, use: use([item()]), caller: zsh, status: .script)
+        check(m.level == .full && m.tree.contains { $0.tag == "script" }, "\(m.tree)")
+    }
+    test("shells and interpreters are recognised by the resolved executable, not a name prefix") {
+        for p in ["/bin/zsh", "/opt/homebrew/bin/bash", "/bin/SH", "/usr/bin/python3", "/opt/homebrew/bin/python3.12",
+                  "/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python", "/usr/local/bin/node",
+                  "/usr/local/bin/Node", "/usr/local/bin/node22", "/usr/bin/perl5.34", "/usr/bin/ruby", "/usr/bin/env", "/usr/bin/osascript", "/opt/x/pythonw"] {
+            check(runsScripts(p), "\(p) should run scripts")
+        }
+        for p in ["/Users/me/.local/bin/ffsop", "/usr/bin/bundle", "/usr/local/bin/nodemon", "/usr/bin/javac", "/usr/local/bin/hitsu", "/usr/bin/swiftc"] {
+            check(!runsScripts(p), "\(p) should not")
+        }
+        // a symlink to an interpreter is the interpreter
+        let d = tempDir()
+        let link = d.appendingPathComponent("mytool").path
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: "/bin/zsh")
+        check(runsScripts(link), "a symlink to zsh")
+        check(resolveCaller().runsScripts == runsScripts(parentPath() ?? ""), "resolveCaller sets it from the parent")
+    }
+    test("the tree: every program in order, the agent's session and folder, then whom it is for") {
+        var c = fakeCaller()
+        c.chain = [ChainLink(name: "Ghostty", path: "/x", interpreter: false),
+                   ChainLink(name: "claude", path: "/v/2.1.330", interpreter: false, session: "demo-app-21", place: "~/ws/app"),
+                   ChainLink(name: "shuhi", path: "/y", interpreter: false), ChainLink(name: "shuhi", path: "/y", interpreter: false),
+                   ChainLink(name: "ffsop", path: c.path!, interpreter: false)]
+        let m = panelModel(header: theHeader, use: use([item(1)]), caller: c, status: known)
+        check(m.tree.map(\.name) == ["Ghostty", "claude", "shuhi", "ffsop", "hitsu"], "\(m.tree.map(\.name))")
+        check(m.tree[1].session == "demo-app-21" && m.tree[1].place == "~/ws/app" && m.tree[1].strong, "the agent")
+        check(m.tree.allSatisfy { $0.tag == nil } && m.level == .narrow, "a known caller has no tag")
+        let n = panelModel(header: theHeader, use: use([item(1)]), caller: c, status: .new)
+        check(n.level == .full && n.tree.filter { $0.tag != nil }.map(\.name) == ["ffsop"], "the tag is on the caller, not on a name it gave")
+        c.path = "/bin/zsh"
+        let z = panelModel(header: theHeader, use: use([item(1)]), caller: c, status: .script)
+        check(z.tree.first { $0.tag == "script" }?.name == "zsh", "a shell that calls directly is shown")
+    }
+    test("the tree folds what is not important, and never a flagged program") {
+        func shown(_ names: [String], agent: Bool, _ st: CallerStatus) -> [String] {
+            var c = fakeCaller()
+            c.chain = names.map { ChainLink(name: $0, path: $0 == "ffsop" ? c.path! : "/x/" + $0, interpreter: false, session: agent && $0 == "claude" ? "s" : nil) }
+            return panelModel(header: theHeader, use: use([item(1)]), caller: c, status: st).tree.filter(\.important).map(\.name)
+        }
+        check(shown(["Ghostty", "zsh", "claude", "task", "ffsop"], agent: true, known) == ["claude", "hitsu"], "with an agent: the agent and whom it is for")
+        check(shown(["Hammerspoon", "shuhi", "ffsop"], agent: false, known) == ["Hammerspoon", "hitsu"], "without: the app it began in")
+        check(shown(["Ghostty", "claude", "ffsop"], agent: true, .new) == ["claude", "ffsop", "hitsu"], "a flagged program stays")
+    }
+    test("a vault's picture comes only from its own folder") {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let f = d.appendingPathComponent("icons/1Password")
+        try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: d) }
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = rep.representation(using: .png, properties: [:])!
+        try png.write(to: f.appendingPathComponent("Infra.png"))
+        try png.write(to: d.appendingPathComponent("out.png"))
+        try Data("GIF89a".utf8).write(to: f.appendingPathComponent("Odd.png"))
+        try (png + Data(count: 300_000)).write(to: f.appendingPathComponent("Big.png"))
+        check(vaultPicture("1Password", "Infra", in: d) != nil, "its picture")
+        for (s, v) in [("1Password", "../../out"), ("..", "out"), ("1Password", "Odd"), ("1Password", "Big"), ("1Password", "None"), ("", "Infra")] {
+            check(vaultPicture(s, v, in: d) == nil, "\(s)/\(v): none")
+        }
+    }
+    test("opening the tree keeps the same Touch ID view and only changes frames") {
+        _ = NSApplication.shared
+        for sc in scenarios() {
+            let glyph = NSView()
+            let p = PanelView(model: sc.model, authView: glyph, target: nil, cancel: nil, error: sc.error)
+            let parent = glyph.superview
+            func tree(_ v: NSView) -> TreeView? { v as? TreeView ?? v.subviews.lazy.compactMap { tree($0) }.first }
+            let t = tree(p)!
+            if let b = t.subviews.compactMap({ $0 as? PillButton }).first {
+                let h = t.frame.height
+                t.toggle(b)
+                check(t.frame.height > h, "\(sc.name): opening adds rows")
+            }
+            check(glyph.superview === parent && parent != nil, "\(sc.name): the same view")
+            check(p.cancelButton.frame.maxY == p.frame.height, "\(sc.name): the bar stays at the bottom")
+        }
+    }
+    test("an agent's session is found by pid, and not for a reused pid") {
+        let d = tempDir()
+        let dir = d.appendingPathComponent(".claude/sessions")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(#"{"pid":77,"name":"demo-app-21","cwd":"/tmp/x","procStart":"Sun Sep  9 01:46:40 2001","extra":[1]}"#.utf8).write(to: dir.appendingPathComponent("77.json"))
+        let got = agentSession(pid: 77, start: 1_000_000_000_500_000, home: d.path)
+        check(got?.name == "demo-app-21" && got?.place == "/tmp/x", "\(String(describing: got))")
+        check(agentSession(pid: 77, start: 1_000_000_009_000_000, home: d.path) == nil, "a reused pid")
+        check(agentSession(pid: 78, start: 1, home: d.path) == nil, "no file")
+    }
+    test("what and where: items by place, and Everything when it is, or nothing is stated") {
+        let m = panelModel(header: theHeader, use: use([item(1), item(2, vault: "Infra"), item(3)]), caller: fakeCaller(), status: known)
+        check(m.groups.map(\.place) == ["1Password › Private", "1Password › Infra"] && m.groups[0].rows.count == 2, "\(m.groups)")
+        check(m.groups[0].rows[0] == ItemRow(item: "item1", field: "password"), "item and field")
+        let two = panelModel(header: theHeader, use: use([item(1), item(2, account: "work.1password.com")]), caller: fakeCaller(), status: known)
+        check(two.groups.map(\.place) == ["1Password › my.1password.com › Private", "1Password › work.1password.com › Private"], "accounts: \(two.groups.map(\.place))")
+        for u in [use([], everything: true), use([item(1)], everything: true), nil] {
+            let e = panelModel(header: theHeader, use: u, caller: fakeCaller(), status: known)
+            check(e.everything && e.level == .full && e.groups == [Group(service: theHeader.label, account: "", vault: "", rows: [ItemRow(item: "Everything", field: "")])], "everything: \(e.groups)")
+        }
+        let many = panelModel(header: theHeader, use: use((1...7).map { item($0) }), caller: fakeCaller(), status: known)
+        check(many.heading == "7 secrets", "\(String(describing: many.heading))")
+    }
+    test("the model: shows only cleaned strings") {
+        var c = fakeCaller()
+        c.path = "/x/\u{202E}evil"
+        let m = panelModel(header: theHeader, use: use([item(1)]), caller: c, status: .new)
+        check(!m.tree.map(\.name).joined().unicodeScalars.contains("\u{202E}"), "bidi in the asker's name")
+    }
+}
+
+// MARK: the caller, from the real process table
+
+func registerCallerTests() {
+    test("the signature of a running process: valid, ad hoc, with a code hash") {
+        guard case .valid(let h, let adHoc, _) = checkSignature(pid: getpid()) else { return check(false, "own signature is \(checkSignature(pid: getpid()))") }
+        check(h.count == 40 && adHoc, "hash \(h) adHoc \(adHoc)")
+    }
+    test("the chain goes up past the shells and login and ends at the process itself") {
+        let c = chain(from: getpid())
+        check(c.last?.name == "inkan-test", "last link \(String(describing: c.last))")
+        let sh = Process(), out = Pipe()
+        let script = tempDir().appendingPathComponent("hello.sh")
+        try Data("'\(CommandLine.arguments[0])' spawn '\(CommandLine.arguments[0])' probe; :\n".utf8).write(to: script)
+        sh.executableURL = URL(fileURLWithPath: "/bin/bash")
+        sh.arguments = [script.path, "--password=hunter2"]
+        sh.standardOutput = out
+        try sh.run()
+        let got = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        check(got.contains("bash hello.sh") && !got.contains("hunter2"), "a shell shows its script and no other argument: \(got)")
+        check(isInterpreter("python3.12") && isInterpreter("node") && !isInterpreter("ffsop"), "interpreters")
+    }
+    test("a caller that has exited fails closed") {
+        // A background child outlives its shell: when it runs, launchd is its parent.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "( sleep 0.6; exec '\(CommandLine.arguments[0])' probe ) & exit 0"]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        try! p.run()
+        let got = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        check(got == "verified=false\n", "got \(got)")
+        let q = Process()
+        q.executableURL = URL(fileURLWithPath: "/bin/sh")
+        q.arguments = ["-c", "'\(CommandLine.arguments[0])' probe; :"]
+        let pipe2 = Pipe()
+        q.standardOutput = pipe2
+        try! q.run()
+        let live = String(decoding: pipe2.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        check(live.hasPrefix("verified=true name="), "a live parent is resolved: \(live)")
+    }
+}
+
+// MARK: the prompt's behaviour, offscreen: no window, no focus change, no Touch ID
+
+func offscreenPrompt(level: Level = .narrow, caller: Caller? = nil, auth: @escaping Prompt.Authenticate, unseal: @escaping (LAContext) throws -> Data = { _ in Data("plain".utf8) }) -> Prompt {
+    let c = caller ?? resolveCaller()
+    let model = panelModel(header: theHeader, use: use([item()]), caller: c, status: level == .full ? .new : known)
+    let p = Prompt(model: model, sealedBy: "ffsop", caller: c, authenticate: auth, unseal: unseal)
+    p.offscreen = true
+    return p
+}
+
+func outcomeName(_ r: Result<Data, Fail>) -> String {
+    switch r {
+    case .success(let d): return "ok:" + String(decoding: d, as: UTF8.self)
+    case .failure(let f): return f.name
+    }
+}
+
+func registerPromptTests() {
+    test("contrast: every text colour is at least 7:1 on its panel and box") {
+        for (name, ratio) in Palette.contrastPairs() { check(ratio >= 7.0, "\(name) is \(ratio):1") }
+        check(Palette.contrastPairs().count == 49, "all pairs covered")
+    }
+    test("Touch ID is not evaluating during the arming delay on Full, and starts at once on Narrow") {
+        for (level, lo, hi) in [(Level.full, 1.5, 2.2), (Level.narrow, 0.0, 0.8)] {
+            let t0 = Date()
+            var first: Date?
+            let p = offscreenPrompt(level: level, auth: { _, reply in first = first ?? Date(); reply(true, nil) })
+            let r = p.run()
+            let dt = first.map { $0.timeIntervalSince(t0) } ?? -1
+            check(outcomeName(r) == "ok:plain", "\(level): \(outcomeName(r))")
+            check(dt >= lo && dt <= hi, "\(level): evaluation began after \(dt) s, want \(lo)...\(hi)")
+        }
+    }
+    test("the unseal runs only after an approval, and a refusal releases nothing") {
+        var unsealed = false
+        let p = offscreenPrompt(auth: { _, reply in reply(false, LAError(.userCancel)) }, unseal: { _ in unsealed = true; return Data("plain".utf8) })
+        check(outcomeName(p.run()) == "cancelled" && !unsealed, "refused")
+    }
+    test("Cancel, SIGTERM, a vanished caller and the timeout all end it with nothing released") {
+        var p = offscreenPrompt(auth: { _, _ in })
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { p.cancel() }
+        check(outcomeName(p.run()) == "cancelled", "cancel")
+        p = offscreenPrompt(auth: { _, _ in })
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { kill(getpid(), SIGTERM) }
+        check(outcomeName(p.run()) == "cancelled", "SIGTERM")
+        var asked = false
+        var gone = resolveCaller()
+        gone.pid = 999_999
+        p = offscreenPrompt(caller: gone, auth: { _, _ in asked = true })
+        check(outcomeName(p.run()) == "cancelled" && !asked, "caller gone")
+        p = offscreenPrompt(auth: { _, _ in })
+        p.timeout = 1
+        check(outcomeName(p.run()) == "timeout", "timeout")
+    }
+    test("a failure after approval is the key's: bad_blob stays bad_blob, anything else is key_invalid") {
+        var p = offscreenPrompt(auth: { _, reply in reply(true, nil) }, unseal: { _ in throw Fail.badBlob("x") })
+        p.errorDwell = 0.2
+        check(outcomeName(p.run()) == "bad_blob", "bad blob")
+        p = offscreenPrompt(auth: { _, reply in reply(true, nil) }, unseal: { _ in throw NSError(domain: "x", code: 1) })
+        p.errorDwell = 0.2
+        check(outcomeName(p.run()) == "key_invalid", "other")
+    }
+    test("a refusal from the evaluation is classified") {
+        check(classify(LAError(.userCancel)).name == "cancelled", "user cancel")
+        check(classify(LAError(.authenticationFailed)).name == "cancelled", "failed")
+        check(classify(LAError(.biometryLockout)).name == "unavailable", "lockout")
+        check(classify(LAError(.biometryNotAvailable)).name == "unavailable", "not available")
+        check(classify(NSError(domain: NSOSStatusErrorDomain, code: Int(errSecUserCanceled))).name == "cancelled", "os cancel")
+        check(classify(NSError(domain: "other", code: 1)).name == "internal", "other")
+    }
+}
+
+// MARK: the window's layout, from the render fixtures
+
+func registerLayoutTests() {
+    test("nothing in the window is smaller than 13 pt") {
+        func fonts(_ v: NSView, _ out: inout [CGFloat]) {
+            if let t = v as? NSTextField {
+                t.attributedStringValue.enumerateAttribute(.font, in: NSRange(location: 0, length: t.attributedStringValue.length)) { f, _, _ in if let f = f as? NSFont { out.append(f.pointSize) } }
+            }
+            if let b = v as? NSButton { b.attributedTitle.enumerateAttribute(.font, in: NSRange(location: 0, length: b.attributedTitle.length)) { f, _, _ in if let f = f as? NSFont { out.append(f.pointSize) } } }
+            v.subviews.forEach { fonts($0, &out) }
+            (v as? NSScrollView)?.documentView.map { fonts($0, &out) }
+        }
+        for sc in scenarios() {
+            let p = PanelView(model: sc.model, authView: NSView(), target: nil, cancel: nil, error: sc.error)
+            var sizes: [CGFloat] = []
+            fonts(p, &sizes)
+            check(!sizes.isEmpty && sizes.min()! >= 13, "\(sc.name): smallest text \(sizes.min() ?? 0) pt")
+        }
     }
 }

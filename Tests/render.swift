@@ -1,0 +1,136 @@
+import AppKit
+
+// `inkan-test render DIR`: draws every layout to PNG, light and dark, without Touch ID
+// and without showing a window, through the same PanelView the app uses.
+
+struct Scenario {
+    var name: String
+    var model: PanelModel
+    var error: ErrorState?
+    var contrast = false
+}
+
+private func caller(path: String = "/Users/me/.local/bin/ffsop", chain: [(String, Bool)] = [("Hammerspoon", false), ("shuhi", false), ("ffsop", false)],
+                    hash: String = "3f9c1d6a0b7e45c2a8d90e3b6f12c4e5a7b8e21a", sig: Signature? = nil) -> Caller {
+    Caller(pid: 1, start: 1, path: path, signature: sig ?? .valid(cdhash: hash, adHoc: true, team: nil),
+           chain: chain.map { n, i in
+               n == "claude" ? ChainLink(name: n, path: "/v/2.1.330", interpreter: false, session: "demo-app-21", place: "~/ws/app")
+                   : ChainLink(name: n, path: n == "ffsop" ? path : n == "Hammerspoon" ? "/Applications/Hammerspoon.app/Contents/MacOS/Hammerspoon" : n == "Ghostty" ? "/Applications/Ghostty.app/Contents/MacOS/ghostty" : n == "zsh" ? path : "/x/" + n, interpreter: i)
+           }, verified: true)
+}
+
+private func use(_ items: [Item], everything: Bool = false, forName: String? = "hitsu", command: [String] = []) -> Use {
+    Use(verb: "read", service: "1Password", items: items, everything: everything, forName: forName, command: command)
+}
+
+private func i(_ account: String, _ vault: String, _ item: String, _ field: String) -> Item { Item(account: account, vault: vault, item: item, field: field) }
+
+private let master = theHeader
+
+func scenarios() -> [Scenario] {
+    let my = "my.1password.com"
+    func s(_ name: String, _ u: Use?, _ c: Caller, _ st: CallerStatus, h: Header = master, error: ErrorState? = nil, contrast: Bool = false) -> Scenario {
+        Scenario(name: name, model: panelModel(header: h, use: u, caller: c, status: st), error: error, contrast: contrast)
+    }
+    let one = use([i(my, "Private", "hitsu-test", "password")])
+    let seven = use([i(my, "Infra", "cloudflare-api", "token"), i(my, "Infra", "b2-backup", "keyID"), i(my, "Infra", "b2-backup", "applicationKey"),
+                     i(my, "Infra", "authentik-admin", "password"), i(my, "Infra", "neon-prod", "connection-string"),
+                     i(my, "Private", "github-pat", "token"), i(my, "Private", "npm-publish", "token")], forName: "claude", command: ["task", "deploy"])
+    let rebuilt = caller(hash: "aaaa000000000000000000000000000000003b0c")
+    var zsh = caller(path: "/bin/zsh", chain: [("Terminal", false), ("zsh", false)])
+    zsh.runsScripts = true
+    let unsigned = caller(sig: .invalid("not signed"))
+    var unchecked = caller()
+    unchecked.signature = .unchecked
+    let long = String(repeating: "very-long-name-", count: 6)
+    let longUse = use([i(String(repeating: "account", count: 12), clean(long + "vault"), clean(long), clean(String(repeating: "field-", count: 20))),
+                       i(my, "Private", "x", "y")],
+                      forName: clean(long), command: ["task", clean(long), clean(String(repeating: "arg ", count: 30))])
+    let longCaller = caller(path: "/Users/someone-with-a-long-name/Developer/projects/a/very/deeply/nested/directory/structure/that/goes/on/and/on/ffsop-build-final-final2",
+                            chain: [("Hammerspoon", false), ("python3.12", true), ("a-wrapper-script-with-an-extremely-long-name-indeed", false), ("ffsop", false)])
+    var longHeader = master
+    longHeader.label = clean("1Password, " + String(repeating: "long-account-name.", count: 6))
+    let agent = caller(chain: [("Ghostty", false), ("zsh", true), ("claude", false), ("task", false), ("shuhi", false), ("ffsop", false)])
+    let twelve = use((1...12).map { n in i(my, n <= 5 ? "Infra" : n <= 9 ? "Private" : "Shared", "item-\(n)", n % 2 == 0 ? "password" : "token") }, forName: "claude")
+    var secretHeader = master
+    secretHeader.cls = "secret"
+    secretHeader.label = "Deploy signing key"
+    let changed = CallerStatus.changed(lastApproved: "2026-11-21T10:00:00Z")
+
+    return [
+        s("01-narrow-one-for", one, caller(), known),
+        s("02-narrow-one-no-for", use([i(my, "Private", "hitsu-test", "password")], forName: nil), caller(), known),
+        s("03-narrow-three", use([i(my, "Private", "github", "token"), i(my, "Private", "npm", "token"), i(my, "Private", "pypi", "password")], forName: "claude"), caller(), known),
+        s("04-narrow-two-vaults", use([i(my, "Private", "github", "token"), i(my, "Infra", "b2-backup", "keyID"), i(my, "Infra", "b2-backup", "applicationKey")], forName: "shuhi"), caller(), known),
+        s("05-broad-seven", seven, agent, known),
+        s("23-terminal", one, { var c = caller(chain: [("Ghostty", false), ("zsh", true), ("ffsop", false)])
+            c.chain[1] = ChainLink(name: "zsh", path: "/bin/zsh", interpreter: true, place: "~/ws/inkan")
+            c.chain.insert(ChainLink(name: "zsh", path: "/bin/zsh", interpreter: true, script: "try.sh"), at: 2)
+            return c }(), known),
+        s("24-agent-open", use([i(my, "Infra", "cloudflare-api", "token")], forName: "terraform"), agent, known),
+        s("22-agent", use([i(my, "Infra", "cloudflare-api", "token")], forName: "terraform"), agent, known),
+        s("06-broad-two-accounts", use([i(my, "Private", "github", "token"), i("work.1password.com", "Team", "deploy", "key")], forName: "claude"), caller(), known),
+        s("07-broad-twelve", twelve, caller(), known),
+        s("08-full-new-program", one, caller(), .new),
+        s("09-full-changed", one, rebuilt, changed),
+        s("10-full-script", one, zsh, .script),
+        s("11-full-not-signed", one, unsigned, .unsigned("not signed")),
+        s("12-full-not-checked", one, unchecked, .unverified),
+        s("13-full-asks-everything", use([], everything: true), caller(), known),
+        s("14-full-no-stated-use", nil, caller(), known),
+        s("15-full-secret-class", one, caller(), .new, h: secretHeader),
+        s("16-full-two-flags", nil, caller(), .new),
+        s("17-long-strings-full", longUse, longCaller, changed, h: longHeader),
+        s("18-long-strings-narrow", longUse, longCaller, known),
+        s("19-error-key-invalid", one, caller(), known, error: errorState(.keyInvalid("x"), sealedBy: "ffsop")),
+        s("20-narrow-increase-contrast", one, caller(), known, contrast: true),
+        s("21-full-increase-contrast", one, caller(), .new, contrast: true),
+    ]
+}
+
+private final class Glyph: FillView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        border = Palette.secondary
+        borderWidth = 2
+        radius = frame.width / 2
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var fittingSize: NSSize { NSSize(width: 64, height: 64) }
+}
+
+func renderPNG(_ s: Scenario, dark: Bool) -> Data {
+    Palette.increaseContrastOverride = s.contrast
+    let panel = PanelView(model: s.model, authView: Glyph(frame: NSRect(x: 0, y: 0, width: 64, height: 64)), target: nil, cancel: nil, error: s.error, treeOpen: s.name.hasPrefix("24-"))
+    if s.name.hasPrefix("02-") { panel.countdown = 0.4 }
+    if s.name.hasPrefix("08-") { panel.armed = false }
+    let margin: CGFloat = 24
+    let wrap = FillView(frame: NSRect(x: 0, y: 0, width: panel.frame.width + 2 * margin, height: panel.frame.height + 2 * margin))
+    wrap.fill = NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.45, alpha: 1) : NSColor(white: 0.75, alpha: 1) }
+    panel.frame.origin = NSPoint(x: margin, y: margin)
+    wrap.addSubview(panel)
+    wrap.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    wrap.layoutSubtreeIfNeeded()
+    let scale = 2
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(wrap.frame.width) * scale, pixelsHigh: Int(wrap.frame.height) * scale, bitsPerSample: 8,
+                               samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    rep.size = wrap.frame.size
+    wrap.cacheDisplay(in: wrap.bounds, to: rep)
+    return rep.representation(using: .png, properties: [:])!
+}
+
+func renderAll(to dir: String) -> Int32 {
+    _ = NSApplication.shared
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    for stale in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where stale.hasSuffix(".png") {
+        try? FileManager.default.removeItem(atPath: dir + "/" + stale)
+    }
+    for s in scenarios() {
+        for dark in [false, true] {
+            let path = "\(dir)/\(s.name)-\(dark ? "dark" : "light").png"
+            do { try renderPNG(s, dark: dark).write(to: URL(fileURLWithPath: path)) } catch { print("cannot write \(path)"); return 1 }
+        }
+    }
+    return 0
+}

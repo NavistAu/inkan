@@ -1,6 +1,6 @@
 # Sealing helper: design
 
-Status: draft for review. Nothing here is built. Working name `inkan` (see [Name](#name)).
+Status: draft for review. The MVP is built. Working name `inkan` (see [Name](#name)).
 
 A small macOS app that owns a Secure Enclave key, seals and unseals data for
 other tools, and asks for Touch ID in its own window: one that says what is
@@ -28,52 +28,43 @@ for every caller, and keeps AppKit and a bundle out of ffsop.
 
 ### What an approval must show
 
-1. **What is released.** The sealed thing itself, by the label fixed when it
-   was sealed: "1Password account password, my.1password.com". Verified.
-2. **What it will be used for.** Items, fields, vault, account, as the caller
-   states them. A claim.
-3. **Who asks.** The program the secret is for (`--for`, a claim), the program
-   that called the helper (checked: path, signature, seen before), and the
-   process chain above it (checked paths).
-4. **Scope.** One command, or a session: for what, until when.
-5. **What changes.** One plain sentence: "ffsop can open every vault; it says it
-   will read only the item above."
-6. **Anything odd.** See the table in section 2.
+1. **What is asking**, as a process tree that names the agent.
+2. **What it asks for.**
+3. **Where that is.**
 
-The rule that orders the window: **a claim is worth what the claimant is
-worth.** When the caller is a build the user has approved before, its stated
-use is the headline and the released secret is the footnote. When it is not,
-the stated use is demoted and the headline is what is really released.
+Nothing else.
 
 ## 2. UI
 
 ### Layout
 
-One panel, 460 pt wide, height to fit, no title bar, top to bottom:
+740 pt wide, no title bar. Chosen by the user from a gallery ("Graphite").
 
-1. **Headline**: verb and object in one line (17 pt semibold). Top right: the
-   scope chip ("one command", "session · 10 min idle").
-2. **Object box**: items grouped by vault and account, `item / field`, field
-   in the accent colour (opcli's idea, kept). Up to 8 rows, then scrolls;
-   the count is always in the headline.
-3. **Who** : three aligned rows, `For`, `Asked by`, `Via`. Each value carries
-   its provenance in the secondary colour: "known build", "named by shuhi,
-   not checked".
-4. **Flags**: zero or more anomaly rows, each glyph + word + sentence.
-5. **Posture line**: what is really released and what stays unlocked after.
-6. **Action row**: Cancel (left), "Touch ID to allow" and the
-   `LAAuthenticationView` glyph (right).
+1. **Left, the tree as one line**, with app icons. Always shown: the agent (a
+   Claude Code process, by session name and folder, from
+   `~/.claude/sessions/<pid>.json`, start time checked), the program the secrets
+   are for, any flagged program, and, with no agent, the app it began in. The
+   rest fold into "+3", which opens on click. A shell shows its script, or else
+   its folder; no other argument is shown. A flagged program's path and code
+   hash are its tooltip.
+2. **Right, the place**: the service with its app icon, the vault inside it (its
+   picture from `icons/<service>/<vault>.png` in the data directory, else a dial), the
+   item inside that, in a raised box with the sensor. Several items get a box
+   each, scrolling past 8, with the sensor below. "Everything" when the use is
+   everything or not stated.
+3. **DENY**, a red bar across the bottom that is the only button, its label under
+   the sensor. The sensor is dim until it is live; a line over the bar runs down
+   in the last 10 s.
 
-Every string is laid out by the helper from structured fields. No caller text
-is shown as prose.
+No prose and no details view.
 
 ### Risk levels
 
 | Level | When | Treatment |
 |---|---|---|
-| Narrow | known caller, at most 5 items, one account | neutral panel, accent on fields |
-| Broad | known caller and: more than 5 items, or several accounts, or a session scope | amber 4 pt top stripe, `▲ Broad` chip, the reason as a flag row |
-| Full | the stated use is everything; or the caller is unknown or changed; or no stated use | red 6 pt stripe, `◆ Full access` chip, headline names the released secret, Touch ID arms after 1.5 s |
+| Narrow | known caller, at most 5 items, one account | neutral window, accent on fields |
+| Broad | known caller and: more than 5 items, or several accounts, or a session scope | the reason over the items, in amber |
+| Full | the stated use is everything; or the caller is unknown or changed; or no stated use | the reason beside the caller, in red, Touch ID arms after 1.5 s |
 
 Level is never colour alone: stripe, glyph, word and headline all change.
 The 1.5 s arming delay on Full is the one piece of friction: a finger already
@@ -81,15 +72,18 @@ resting on the sensor must not approve it.
 
 ### Flags
 
-| Flag | Trigger | Level |
-|---|---|---|
-| New caller | caller's code hash never approved before | Full |
-| Changed caller | same path, different hash (a rebuild looks like this) | Full, with "rebuilt?" hint and last-approved date |
-| Unsigned or broken signature | `SecCode` validation fails | Full |
-| `For` not in chain | the named program is not an ancestor | none: shown as "named by X, not checked" (normal for hitsu) |
-| Chain hidden | an ancestor is an interpreter | none: shown as `python3 (script not known)` |
-| Many items | more than 5 | Broad |
-| Remote or headless | SSH session, no window server | no window; exit 3 |
+| Word | Where | Trigger | Level |
+|---|---|---|---|
+| `new` | beside the caller | code hash never approved | Full |
+| `changed <date>` | beside the caller | same path, another hash | Full |
+| `script` | beside the caller | a shell or interpreter; never remembered | Full |
+| `unsigned`, `unknown` | beside the caller | signature invalid, or not checkable | Full |
+| `Everything` | in place of the items | everything, or no stated use | Full |
+| `N secrets`, `N accounts` | over the items | more than 5, or several accounts | Broad |
+| none | no window, exit 3 | SSH session, no window server | |
+
+The items are the caller's word at every level; the tree and the word beside the
+caller are checked. An unapproved caller can lie about its items.
 
 ### States
 
@@ -104,92 +98,7 @@ resting on the sensor must not approve it.
 
 ### Mockups
 
-Single item, hitsu through shuhi (Narrow):
-
-```
-┌──────────────────────────────────────────────────────────────┐
-│ Read 1 item from 1Password                   ( one command ) │
-│                                                              │
-│ ┌──────────────────────────────────────────────────────────┐ │
-│ │ Private · my.1password.com                               │ │
-│ │   hitsu-test / password                                │ │
-│ └──────────────────────────────────────────────────────────┘ │
-│                                                              │
-│ For        hitsu       named by shuhi, not checked         │
-│ Asked by   ffsop           known build, approved 212 times     │
-│ Via        Hammerspoon › shuhi › ffsop                         │
-│                                                              │
-│ Unlocks your 1Password account password for ffsop. ffsop can     │
-│ open every vault; it says it will read only the item above.  │
-│ Nothing stays unlocked afterwards.                           │
-│                                                              │
-│ [ Cancel ]                           Touch ID to allow  (◉)  │
-└──────────────────────────────────────────────────────────────┘
-```
-
-Batch for an agent (Broad):
-
-```
-┌▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲ amber stripe ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲┐
-│ Read 7 items from 1Password       ▲ Broad    ( one command ) │
-│                                                              │
-│ ┌──────────────────────────────────────────────────────────┐ │
-│ │ Infra · my.1password.com                              5  │ │
-│ │   cloudflare-api / token                                 │ │
-│ │   b2-backup / keyID                                      │ │
-│ │   b2-backup / applicationKey                             │ │
-│ │   authentik-admin / password                             │ │
-│ │   neon-prod / connection-string                          │ │
-│ │ Private · my.1password.com                            2  │ │
-│ │   github-pat / token                                     │ │
-│ │   npm-publish / token                                    │ │
-│ └──────────────────────────────────────────────────────────┘ │
-│                                                              │
-│ For        claude        in the chain below                  │
-│ To run     task deploy   as shuhi states                     │
-│ Asked by   ffsop           known build, approved 212 times     │
-│ Via        claude › shuhi › ffsop                              │
-│                                                              │
-│ ▲ Many items   7 secrets go to one command, from 2 vaults.   │
-│                                                              │
-│ Unlocks your 1Password account password for ffsop. ffsop can     │
-│ open every vault; it says it will read only the items above. │
-│ Nothing stays unlocked afterwards.                           │
-│                                                              │
-│ [ Cancel ]                           Touch ID to allow  (◉)  │
-└──────────────────────────────────────────────────────────────┘
-```
-
-Whole account (Full): here a caller the helper has not seen, so its stated
-use is not believed:
-
-```
-┌◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆ red stripe ◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆┐
-│ Unlock your whole 1Password account      ◆ Full access       │
-│                                                              │
-│ ┌──────────────────────────────────────────────────────────┐ │
-│ │ ◆ Every item in every vault                              │ │
-│ │   account  my.1password.com                              │ │
-│ └──────────────────────────────────────────────────────────┘ │
-│                                                              │
-│ Asked by   ffsop           ◆ changed since 21 Nov (rebuilt?)   │
-│            ~/.local/bin/ffsop · ad hoc · 3f9c…e21a             │
-│ Via        Terminal › ffsop     typed at a prompt              │
-│ Says       read hitsu-test (Private)       not checked     │
-│                                                              │
-│ ◆ Changed caller   This is not the ffsop you approved before.  │
-│                    Approving trusts this build from now on.  │
-│                                                              │
-│ Releases your 1Password account password to this program.    │
-│ It can read everything, now and for as long as it runs.      │
-│                                                              │
-│ [ Cancel ]                    Touch ID ready in 1 s …   ( )  │
-└──────────────────────────────────────────────────────────────┘
-```
-
-The same Full layout, with a known caller and no flags, serves requests whose
-stated use is everything (opcli's `plugin init`, ffsop signing out one account of
-several).
+`make render` draws every case.
 
 ### Colour, contrast, accessibility
 
@@ -208,21 +117,17 @@ There is no third, fainter text tier: opcli's `colorTextFaint` was 3.2:1.
 Warning boxes use a coloured border on the normal box fill, not a tinted fill,
 so these ratios hold. Increase Contrast swaps in pure black/white text.
 
-- **VoiceOver**: the panel is focused (section 3) and read: headline, level
-  and scope as one sentence, then flags, then items.
-- **Keyboard**: Esc and Cmd-. cancel; so does Ctrl-C in the calling terminal.
+- **VoiceOver**: the tree, then the items and where they are, as one sentence.
+- **Keyboard**: the folds and DENY take focus; Esc and Cmd-. cancel; so does Ctrl-C in the calling terminal.
   Approval is Touch ID only; there is no button to press.
 
 ## 3. Focus
 
-**Default: activate, then give focus back.** In the spike the sensor did
-nothing in a non-activating panel, with Cancel the only way out, and worked in
-an activated regular app's window. The cause was not isolated, so the helper
-uses what worked: it records `NSWorkspace.frontmostApplication`, activates as a
-regular app (a Dock icon while the window is up, as opcli does), and shows the
-window at floating level, on all Spaces and over full-screen apps. Nothing in
-it accepts text. Whether an activated accessory app (`LSUIElement`, no Dock
-icon) also works is open question 2.
+**Activate, then give focus back.** The helper is an accessory app
+(`LSUIElement`, no Dock icon). It records `NSWorkspace.frontmostApplication`,
+activates, and shows the window at floating level, on all Spaces and over
+full-screen apps. Nothing in it accepts text. A non-activating panel does not
+work: in the spike the sensor did nothing in one, under either policy.
 
 **When embedded UI is unavailable** (macOS refuses the view, or a future
 userPresence key needs the password): use the key with a plain `LAContext` and
@@ -338,7 +243,7 @@ What the helper establishes itself, in the one-shot model:
   (`SecCode` by pid): valid or not, ad hoc or team, code hash;
 - whether that hash has been approved before (a small file of hash, path,
   first and last use, count), which drives New/Changed caller;
-- the ancestor chain by executable path, shells skipped as ffsop does now.
+- the ancestor chain by executable path, up to the terminal or app it began in.
 
 What it takes on trust and labels as such: `for`, `command`, the items.
 
@@ -366,7 +271,7 @@ A Developer ID changes the last two: see section 5.
 ## 5. Packaging
 
 - `Inkan.app` in `~/Applications`, built by a Makefile with `swiftc` (no Xcode
-  project), signed ad hoc (`LSUIElement` depends on open question 2). Callers execute
+  project), `LSUIElement`, signed ad hoc. Callers execute
   `Inkan.app/Contents/MacOS/inkan` by full path (found via `INKAN` or the
   default location); a two-line `exec` wrapper on PATH for people. It must be
   a bundle so LocalAuthentication and the window have a name and icon.
@@ -431,10 +336,8 @@ stolen disk or backup.
    `evaluateAccessControl(.useKeyKeyExchange)` unlock the key with no second
    prompt; the latter binds the approval to the key's own rules and is the
    one to use. Cancel is refused by the Secure Enclave.
-2. Does embedded UI work in an accessory app that activates, so there is no
-   Dock icon? Untested. The non-activating panel failed under both the accessory
-   and the regular policy, so policy alone is not why; activation and key
-   status were not varied separately.
+2. ~~Does embedded UI work in an accessory app that activates?~~ Yes (hand
+   test, macOS 15), so there is no Dock icon.
 3. Is the Developer Program worth it for the keychain-bound key? It is the
    only fix for "any process can use the key file".
 4. Should Changed caller be softened by a self-signed identity, or is "you
@@ -447,8 +350,8 @@ stolen disk or backup.
 
 ### Plan
 
-1. **Spike**: done (branch `ui-spike`). Answered question 1; question 2
-   is open.
+1. **Spike**: done (branch `ui-spike`). Answered question 1; the MVP's hand test
+   answered question 2.
 2. **MVP**: one shot; `key new`, `seal`, `open`; Narrow and Full layouts;
    parent path, signature and chain; exit codes; light and dark; the
    activating fallback with focus return. ffsop uses it when installed.

@@ -79,6 +79,7 @@ private func dispatch(_ a: [String]) throws {
         default: throw usage()
         }
     case "seal": try seal(Array(a.dropFirst()))
+    case "open": try openCommand()
     default: throw usage()
     }
 }

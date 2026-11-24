@@ -1,0 +1,148 @@
+import Foundation
+
+// What the window says, as data: what is asking (the process tree, naming the agent), what
+// it asks for, and where that is. Nothing else. Nothing here draws, so it is all tested.
+
+enum Level: String { case narrow, broad, full }
+
+struct Flag: Equatable {
+    var word: String     // beside what it is about, in the tree or over the list
+    var level: Level
+}
+
+struct TreeRow: Equatable {
+    var name: String
+    var path: String          // for an app's icon; "" if none
+    var session: String?      // an agent's session, or the script a shell runs
+    var place: String?
+    var tag: String?          // what is wrong with this program
+    var strong = false        // the agent, or the program the secrets are for
+    var important = false     // always shown; the rest fold away
+    var detail: String?       // path, signature and hash, for a flagged program
+}
+
+struct ItemRow: Equatable {
+    var item: String
+    var field: String
+}
+
+struct Group: Equatable {
+    var service: String       // "1Password"
+    var account: String       // only when there are several
+    var vault: String
+    var place: String { [service, account, vault].filter { !$0.isEmpty }.joined(separator: " › ") }
+    var rows: [ItemRow]
+}
+
+struct PanelModel {
+    var level: Level
+    var tree: [TreeRow]
+    var heading: String?      // "7 secrets", when there are many
+    var groups: [Group]       // one row "Everything" when the use is everything or not stated
+    var everything: Bool
+    var spoken: String
+}
+
+let broadThreshold = 5
+
+func shortDate(_ iso: String) -> String {
+    guard let d = ISO8601DateFormatter().date(from: iso) else { return "" }
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_GB")
+    f.dateFormat = "d MMM"
+    return f.string(from: d)
+}
+
+func accounts(_ use: Use) -> [String] {
+    var seen: [String] = []
+    for i in use.items where !seen.contains(i.account) { seen.append(i.account) }
+    return seen
+}
+
+/// The flag on the calling program itself, if it has not been approved before, unchanged.
+func callerFlag(_ status: CallerStatus) -> Flag? {
+    switch status {
+    case .known: return nil
+    case .new: return Flag(word: "new", level: .full)
+    case .changed(let last): return Flag(word: "changed " + shortDate(last), level: .full)
+    case .script: return Flag(word: "script", level: .full)
+    case .unsigned: return Flag(word: "unsigned", level: .full)
+    case .unverified: return Flag(word: "unknown", level: .full)
+    }
+}
+
+func decide(use: Use?, status: CallerStatus) -> (Level, [Flag]) {
+    var flags = [callerFlag(status)].compactMap { $0 }
+    guard let use, !use.items.isEmpty, !use.everything else {
+        return (.full, flags + [Flag(word: "everything", level: .full)])
+    }
+    if !flags.isEmpty { return (.full, flags) }
+    if use.items.count > broadThreshold { flags.append(Flag(word: "\(use.items.count) secrets", level: .broad)) }
+    if accounts(use).count > 1 { flags.append(Flag(word: "\(accounts(use).count) accounts", level: .broad)) }
+    return (flags.isEmpty ? .narrow : .broad, flags)
+}
+
+func groups(_ use: Use) -> [Group] {
+    let manyAccounts = accounts(use).count > 1
+    var out: [Group] = []
+    for i in use.items {
+        let g = Group(service: use.service ?? "", account: manyAccounts ? i.account : "", vault: i.vault, rows: [])
+        let row = ItemRow(item: i.item, field: i.field)
+        if let ix = out.firstIndex(where: { $0.place == g.place }) { out[ix].rows.append(row) } else { out.append(g); out[out.count - 1].rows = [row] }
+    }
+    return out
+}
+
+func displayPath(_ p: String) -> String {
+    let home = NSHomeDirectory()
+    return p == home ? "~" : p.hasPrefix(home + "/") ? "~" + p.dropFirst(home.count) : p
+}
+
+/// An app's own name, "Ghostty" rather than its executable "ghostty".
+func programName(_ l: ChainLink) -> String {
+    guard l.session == nil, let r = l.path.range(of: ".app/Contents/MacOS/") else { return l.name }
+    return clean((String(l.path[..<r.lowerBound]) as NSString).lastPathComponent)
+}
+
+func tree(_ caller: Caller, flag: Flag?, forName: String?) -> [TreeRow] {
+    var rows: [TreeRow] = []
+    for l in caller.chain {
+        let row = TreeRow(name: programName(l), path: l.path, session: l.session ?? l.script, place: l.place, tag: nil, strong: l.session != nil)
+        // A program's helper of the same name, or a script's own subshell, adds nothing.
+        if !(l.session != nil && row.strong), let p = rows.last, p.name == row.name, p.session == row.session, row.place == nil { continue }
+        rows.append(row)
+    }
+    if caller.chain.last?.path != caller.path || rows.isEmpty {   // the chain could not be read
+        rows.append(TreeRow(name: caller.name, path: caller.path ?? "", tag: nil)) }
+    if let flag {
+        rows[rows.count - 1].tag = flag.word
+        var d = [caller.path.map(displayPath) ?? "path not known"]
+        if case .valid(let h, let adHoc, let team) = caller.signature { d += [adHoc ? "ad hoc" : (team.map { "team \($0)" } ?? "signed"), h.count > 9 ? "\(h.prefix(4))…\(h.suffix(4))" : h] }
+        rows[rows.count - 1].detail = d.joined(separator: " · ")
+    }
+    if let f = forName {
+        if let ix = rows.firstIndex(where: { $0.name.lowercased() == f.lowercased() }) { rows[ix].strong = true }
+        else { rows.append(TreeRow(name: f, path: "", tag: nil, strong: true)) }
+    }
+    // Shown: the agent, the program it is for (or the caller), anything flagged, and with no agent the app it began in.
+    let agent = rows.contains { $0.session != nil && $0.strong }
+    for i in rows.indices { rows[i].important = rows[i].strong || rows[i].tag != nil || i == rows.count - 1 || (i == 0 && !agent) }
+    return rows
+}
+
+func panelModel(header: Header, use: Use?, caller: Caller, status: CallerStatus) -> PanelModel {
+    let (level, flags) = decide(use: use, status: status)
+    let rows = tree(caller, flag: callerFlag(status), forName: use?.forName)
+    let everything = flags.contains { $0.word == "everything" }
+    let gs = everything ? [Group(service: clean(header.label), account: "", vault: "", rows: [ItemRow(item: "Everything", field: "")])] : groups(use!)
+    let heading = flags.filter { $0.level == .broad }.map(\.word).joined(separator: ", ")
+    func words(_ parts: [String?]) -> String { parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ") }
+    let who: [String] = rows.map { words([$0.name, $0.session, $0.place, $0.tag]) }
+    let what: [String] = gs.map { g in
+        let items: [String] = g.rows.map { words([$0.item, $0.field]) }
+        return items.joined(separator: ", ") + ", in " + g.place
+    }
+    let verb = use?.verb ?? "read"
+    let spoken = who.joined(separator: ", then ") + ". " + verb + ": " + what.joined(separator: ". ")
+    return PanelModel(level: level, tree: rows, heading: heading.isEmpty ? nil : heading, groups: gs, everything: everything, spoken: spoken)
+}
