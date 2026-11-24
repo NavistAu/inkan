@@ -521,6 +521,15 @@ func registerPromptTests() {
         for (name, ratio) in Palette.contrastPairs() { check(ratio >= 7.0, "\(name) is \(ratio):1") }
         check(Palette.contrastPairs().count == 49, "all pairs covered")
     }
+    test("a countdown stands in for the sensor until it works, and not on an error") {
+        let sc = scenarios()[0]
+        func rings(_ v: NSView) -> [ArmRing] { (v as? ArmRing).map { [$0] } ?? v.subviews.flatMap(rings) }
+        let glyph = NSView(), p = PanelView(model: sc.model, authView: glyph, target: nil, cancel: nil)
+        p.arming = 1.2
+        check(!rings(p)[0].isHidden && glyph.alphaValue == 0 && rings(p)[0].frame == glyph.frame, "counting down")
+        p.arming = nil
+        check(rings(p)[0].isHidden && glyph.alphaValue == 1, "live")
+    }
     test("Touch ID is not evaluating during the arming delay on Full, and starts at once on Narrow") {
         for (level, lo, hi) in [(Level.full, 1.5, 2.2), (Level.narrow, 0.0, 0.8)] {
             let t0 = Date()

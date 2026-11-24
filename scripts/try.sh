@@ -54,7 +54,7 @@ echo ">> Making a key and sealing a dummy secret (no prompt)"
 $APP key new >/dev/null && printf '%s' "$SECRET" | $APP seal --label "1Password, my.1password.com" --class master >$INKAN_DIR/blob \
   && pass "key and seal, no prompt" || { fail "key and seal"; exit 1; }
 
-wait_enter "Step 3. Press Enter. 'ffsop ◆ new' in the tree. The fingerprint is dim at first; when it is bright, APPROVE."
+wait_enter "Step 3. Press Enter. 'ffsop ◆ new' in the tree. A countdown stands where the fingerprint goes; when the fingerprint shows, APPROVE."
 run_open
 [[ $RC == 0 && $OUT == $SECRET ]] && pass "approved: exit 0 and the secret, $(printf '%.1f' $SECS) s with your finger" || { fail "approve: exit $RC"; cat $INKAN_DIR/err; }
 echo "      Look for: can you tell who is asking, for what, and where it is?"
@@ -88,7 +88,9 @@ two() { printf '{"v":1,"blobs":["%s","%s"],"use":{"verb":"read","items":[{"accou
 wait_enter "Step 8. Press Enter. TWO vaults in one window. APPROVE ONCE. A second prompt of any kind is a FAIL."
 OUT=$(two | $CALLER $APP open 2>$INKAN_DIR/err); RC=$?
 [[ $RC == 0 && $OUT == "[\"$(printf 'key of Infra' | base64)\",\"$(printf 'key of Private' | base64)\"]" ]] && pass "two vault keys" || { fail "two vaults: exit $RC"; cat $INKAN_DIR/err; }
-print -n "      Was there exactly one touch, and no other prompt? [y/n] "; read -q && pass "one touch" || fail "more than one prompt"; echo
+print -n "      Was there exactly one touch, and no other prompt? [y/n] "
+REPLY=; until [[ $REPLY == [yn] ]]; do read -k 1; done; echo
+[[ $REPLY == y ]] && pass "one touch" || fail "more than one prompt"
 
 echo "\n>> Step 9. Another program asks for the same keys. No window should appear."
 OUT=$(two | $APP open 2>$INKAN_DIR/err); RC=$?

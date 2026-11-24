@@ -65,6 +65,27 @@ final class DenyBar: NSButton {
     }
 }
 
+/// The countdown to the sensor working: whole seconds, in a ring that empties.
+final class ArmRing: FlippedView {
+    var left: Double? { didSet { needsDisplay = true } }
+    override func draw(_ dirty: NSRect) {
+        guard let left else { return }
+        let d = min(bounds.width, bounds.height) - 8, c = NSPoint(x: bounds.midX, y: bounds.midY)
+        let track = NSBezierPath(ovalIn: NSRect(x: c.x - d / 2, y: c.y - d / 2, width: d, height: d))
+        track.lineWidth = 5
+        Palette.line.withAlphaComponent(0.35).setStroke()
+        track.stroke()
+        let arc = NSBezierPath()
+        arc.appendArc(withCenter: c, radius: d / 2, startAngle: -90, endAngle: -90 + 360 * CGFloat(max(0, min(1, left / armDelay))), clockwise: false)
+        arc.lineWidth = 5
+        arc.lineCapStyle = .round
+        Palette.text.setStroke()
+        arc.stroke()
+        let a = attr("\(max(1, Int(left.rounded(.up))))", ui(26, .bold), Palette.text), s = a.size()
+        a.draw(at: NSPoint(x: c.x - s.width / 2, y: c.y - s.height / 2))
+    }
+}
+
 struct ErrorState {
     var short: String
     var fix: String
@@ -83,8 +104,15 @@ final class PanelView: FillView {
 
     /// The line over the bar in a prompt's last seconds, 0 to 1 of the time left; nil hides it.
     var countdown: Double? { didSet { placeBar() } }
-    /// Dim until Touch ID is being evaluated.
-    var armed = true { didSet { auth.alphaValue = armed ? 1 : 0.3 } }
+    /// The seconds until the sensor works, of armDelay; nil once it does. It stands in for the sensor.
+    var arming: Double? {
+        didSet {
+            ring.left = arming
+            ring.isHidden = arming == nil || auth.isHidden
+            auth.alphaValue = arming == nil ? 1 : 0
+        }
+    }
+    private let ring = ArmRing()
 
     init(model: PanelModel, authView: NSView, target: AnyObject?, cancel: Selector?, error: ErrorState? = nil, treeOpen: Bool = false) {
         cancelButton = DenyBar(title: error == nil ? "DENY" : "CLOSE", target: target, action: cancel)
@@ -228,6 +256,9 @@ final class PanelView: FillView {
         auth.isHidden = error != nil
         auth.setAccessibilityLabel("Touch ID. Touch the sensor to allow.")
         content.addSubview(auth)
+        ring.frame = slot
+        ring.isHidden = true
+        content.addSubview(ring)
         if let error {
             let l = wrapped(attr("◆ \(error.short). \(error.fix).", ui(16, .semibold), Palette.red), x: 16, y: y + 14, width: w - 32)
             content.addSubview(l)

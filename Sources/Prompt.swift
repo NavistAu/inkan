@@ -134,7 +134,7 @@ final class Prompt: NSObject {
             s.resume()
             signals.append(s)
         }
-        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.tick() }
+        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
 
@@ -156,7 +156,7 @@ final class Prompt: NSObject {
 
     private func showPanel(glyph: NSView, error: ErrorState?) {
         let p = PanelView(model: model, authView: glyph, target: self, cancel: #selector(cancelClicked), error: error)
-        p.armed = delay < 1 || error != nil
+        p.arming = delay < 1 || error != nil ? nil : delay
         p.onResize = { [weak self] in if let self, let w = self.window, let p = self.panel { self.resize(w, to: p.frame.size) } }
         panel = p
         guard !offscreen else { return }
@@ -210,9 +210,10 @@ final class Prompt: NSObject {
         let elapsed = now.timeIntervalSince(shownAt)
         if !started && elapsed >= delay {
             started = true
-            panel?.armed = true
+            panel?.arming = nil
             startAuth()
         }
+        if !started, delay >= 1 { panel?.arming = delay - elapsed }
         let left = timeout - elapsed
         if left <= 0 { return finish(.failure(.timeout)) }
         panel?.countdown = left <= countdownSeconds ? left / countdownSeconds : nil

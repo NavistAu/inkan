@@ -53,7 +53,7 @@ Nothing else.
    each, scrolling past 8, with the sensor below. "Everything" when the use is
    everything or not stated.
 3. **DENY**, a red bar across the bottom that is the only button, its label under
-   the sensor. The sensor is dim until it is live; a line over the bar runs down
+   the sensor. Until the sensor is live a countdown stands in its place; a line over the bar runs down
    in the last 10 s.
 
 No prose and no details view.

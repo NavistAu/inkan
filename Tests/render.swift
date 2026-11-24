@@ -104,7 +104,7 @@ func renderPNG(_ s: Scenario, dark: Bool) -> Data {
     Palette.increaseContrastOverride = s.contrast
     let panel = PanelView(model: s.model, authView: Glyph(frame: NSRect(x: 0, y: 0, width: 64, height: 64)), target: nil, cancel: nil, error: s.error, treeOpen: s.name.hasPrefix("24-"))
     if s.name.hasPrefix("02-") { panel.countdown = 0.4 }
-    if s.name.hasPrefix("08-") { panel.armed = false }
+    if s.name.hasPrefix("08-") { panel.arming = 1.1 }
     let margin: CGFloat = 24
     let wrap = FillView(frame: NSRect(x: 0, y: 0, width: panel.frame.width + 2 * margin, height: panel.frame.height + 2 * margin))
     wrap.fill = NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.45, alpha: 1) : NSColor(white: 0.75, alpha: 1) }
