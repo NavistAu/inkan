@@ -2,7 +2,7 @@
 
 A small macOS app that seals and unseals data with a Secure Enclave key, and asks
 for Touch ID in its own window: one that says what is released, to whom, for what.
-Design: [docs/design/sealing-helper.md](docs/design/sealing-helper.md).
+Design: [docs/design/sealing-helper.md](docs/design/sealing-helper.md). Known gaps: [ROADMAP.md](ROADMAP.md).
 
 ```
 inkan key new|list|rm [id]                                # key new never prompts
