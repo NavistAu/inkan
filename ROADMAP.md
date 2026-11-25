@@ -11,3 +11,19 @@ Handled in code, never tried on hardware:
 - **A Mac with no Touch ID.** Nothing can be approved. There is no password fallback, by choice.
 
 VoiceOver is not told when the countdown ends and the sensor starts working.
+
+## Ideas
+
+- **Rules per program.** Which program may ask for which vault; asked again when the program changes.
+- **A window to choose vaults** at sign-in, for callers such as ffsop.
+- **`inkan run`.** Release a sealed value to one command, or ask before running it. First real test: AWS's
+  `credential_process`, in front of aws-vault.
+- **A log of approvals.**
+- **YubiKey**, chosen when a secret is sealed:
+  - *either*: Touch ID or the YubiKey. Works with the lid closed, and on a Mac with no Touch ID. As strong as the
+    weaker of the two.
+  - *instead of* Touch ID.
+  - *both*: each holds half; neither opens it alone.
+
+  It has to be a key on the YubiKey that does the opening (PIV key agreement with touch always, or FIDO2
+  `hmac-secret`), not a code checked by Inkan. A touch shows that someone is there, not who: it needs the YubiKey's PIN too.
