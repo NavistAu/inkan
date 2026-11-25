@@ -23,6 +23,7 @@ make             # build/Inkan.app, ad hoc signed; callers run Inkan.app/Content
 make test        # software key, no Touch ID, nothing on screen
 make render      # build/render/*.png: every layout, light and dark
 make fuzz        # seeded fuzzer on the test build: FUZZ=60 SEED=7; a failure prints its seed and input
+make mutate      # breaks a copy of the decision code one way at a time; lists what the tests miss (about 30 min)
 scripts/try.sh   # by hand, with Touch ID, on a throwaway key (see the top of the script)
 ```
 
