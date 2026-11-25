@@ -27,3 +27,5 @@ VoiceOver is not told when the countdown ends and the sensor starts working.
 
   It has to be a key on the YubiKey that does the opening (PIV key agreement with touch always, or FIDO2
   `hmac-secret`), not a code checked by Inkan. A touch shows that someone is there, not who: it needs the YubiKey's PIN too.
+- **An iPhone app** as another factor, with Face ID. Long term.
+- **Crypto wallets**: Inkan as a factor for signing. Long term.
