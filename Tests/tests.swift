@@ -55,6 +55,7 @@ func registerTests() {
     registerCallerTests()
     registerPromptTests()
     registerLayoutTests()
+    registerHardeningTests()
 }
 
 // MARK: sanitising
@@ -88,6 +89,8 @@ func registerSanitiseTests() {
         check(c.count == 64, "length \(c.count)")
         check(c.contains("…") && c.hasPrefix("aaa") && c.hasSuffix("bbb"), "middle cut: \(c)")
         check(clean(String(repeating: "x", count: 64)).count == 64, "64 is kept")
+        let digits = String((0..<64).map { Character(UnicodeScalar(UInt8(0x30 + $0))) })
+        check(clean(digits) == digits && clean(digits + "~") != digits + "~", "64 characters are kept whole, 65 are cut")
     }
     test("clean limits stacked combining marks") {
         let zalgo = "a" + String(repeating: "\u{0301}", count: 50)
@@ -546,7 +549,7 @@ func registerPromptTests() {
         check(rings(p)[0].isHidden && glyph.alphaValue == 1, "live")
     }
     test("Touch ID is not evaluating during the arming delay on Full, and starts at once on Narrow") {
-        for (level, lo, hi) in [(Level.full, 1.5, 2.2), (Level.narrow, 0.0, 0.8)] {
+        for (level, lo, hi) in [(Level.full, 1.5, 2.2), (Level.narrow, 0.25, 0.8)] {
             let t0 = Date()
             var first: Date?
             let p = offscreenPrompt(level: level, auth: { _, reply in first = first ?? Date(); reply(true, nil) })

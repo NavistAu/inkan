@@ -67,6 +67,22 @@ echo "$REQ" | INKAN_TEST_UI=approve "$T/other" swap "$BIN" "$BIN" open >"$T/out"
 echo "$REQ" | sed 's/"vault":"Private"/"vault":"Infra"/' | INKAN_TEST_UI=approve "$BIN" spawn "$BIN" open >"$T/out" 2>"$T/err"; eq "another vault named: exit 2" $? 2
 printf x | "$BIN" seal --label L --class master --lock >/dev/null 2>&1; eq "a shell cannot lock to itself" $? 2
 
+# a shell refused for a locked blob is refused before the window, whatever the window would have said
+echo "$REQ" | INKAN_TEST_UI=cancel "$BIN" open >"$T/out" 2>"$T/err"; eq "locked: refused before any window" $? 4
+
+# a caller that has gone (launchd's child) gets nothing
+PLAIN='{"v":1,"blob":"'$BLOB'","use":{"verb":"read","items":[{"vault":"P","item":"i"}]}}'
+echo "$PLAIN" >"$T/plain.json"
+sh -c '( sleep 0.6; INKAN_TEST_UI=approve exec "$0" open <"$1/plain.json" >"$1/orphan.out" 2>"$1/orphan.err" ) & exit 0' "$BIN" "$T"
+sleep 1.8; has "an orphaned caller: cancelled" "$(cat "$T/orphan.err" 2>/dev/null)" '"error":"cancelled"'; eq "an orphaned caller: nothing out" "$(cat "$T/orphan.out" 2>/dev/null)" ""
+
+# the prompt lock: a second request waits for it and goes on when it is free
+perl -e 'open(F, ">>", $ARGV[0]) or die; flock(F, 2); sleep 3' "$INKAN_DIR/lock" & HOLD=$!
+sleep 0.5
+echo "$PLAIN" | INKAN_TEST_UI=approve "$BIN" open >"$T/waited" 2>/dev/null & WAITER=$!
+sleep 1.2; eq "a held lock keeps the next request waiting" "$(cat "$T/waited")" ""
+wait $HOLD; wait $WAITER; eq "and it goes on once the lock is free" "$(cat "$T/waited")" "the secret"
+
 # a key that is gone is exit 4
 "$BIN" key rm "$ID"; eq "key rm" $? 0
 open_blob "$BLOB" approve; eq "key gone: exit 4" $RC 4; has "key gone: error" "$ERR" '"error":"key_invalid"'; eq "key gone: no plaintext" "$OUT" ""
