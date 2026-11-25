@@ -65,6 +65,8 @@ cp "$BIN" "$T/other"; codesign --force --sign - --identifier other "$T/other" 2>
 echo "$REQ" | INKAN_TEST_UI=approve "$T/other" spawn "$BIN" open >"$T/out" 2>"$T/err"; eq "locked: another build is refused" $? 4; eq "locked: nothing out to it" "$(cat "$T/out")" ""
 echo "$REQ" | INKAN_TEST_UI=approve "$T/other" swap "$BIN" "$BIN" open >"$T/out" 2>"$T/err"; sleep 1; eq "locked: an impostor that becomes the program gets nothing" "$(cat "$T/out")" ""
 echo "$REQ" | sed 's/"vault":"Private"/"vault":"Infra"/' | INKAN_TEST_UI=approve "$BIN" spawn "$BIN" open >"$T/out" 2>"$T/err"; eq "another vault named: exit 2" $? 2
+cp "$BIN" "$T/soft"; codesign --force --sign - --identifier inkan-test "$T/soft" 2>/dev/null   # no hardened runtime
+printf x | "$T/soft" spawn "$BIN" seal --label L --class master --lock >/dev/null 2>&1; eq "an unprotected program cannot lock to itself" $? 2
 printf x | "$BIN" seal --label L --class master --lock >/dev/null 2>&1; eq "a shell cannot lock to itself" $? 2
 
 # a shell refused for a locked blob is refused before the window, whatever the window would have said

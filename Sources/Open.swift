@@ -6,15 +6,38 @@ import LocalAuthentication
 
 /// Prompts are serialised with a lock file: a second request waits unseen, and its 60 s
 /// starts when it is shown. The lock is held until this process exits.
-func acquirePromptLock(for caller: Caller) throws {
-    let fd = Darwin.open(try dataDir().appendingPathComponent("lock").path, O_CREAT | O_RDWR, 0o600)
+/// Returns the lock: its file's time is when a touch last approved something.
+func acquirePromptLock(for caller: Caller) throws -> Int32 {
+    let fd = Darwin.open(try lockFile().path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
     guard fd >= 0 else { throw Fail.internal("cannot open the prompt lock") }
     while flock(fd, LOCK_EX | LOCK_NB) != 0 {
         guard errno == EWOULDBLOCK else { throw Fail.internal("cannot lock the prompt lock") }
         guard stillThere(caller) else { throw Fail.cancelled }
         usleep(100_000)
     }
+    return fd
 }
+
+/// One lock for the user, wherever INKAN_DIR and HOME point: two windows must never be up at once.
+func lockFile() throws -> URL {
+    #if TEST
+    return try dataDir().appendingPathComponent("lock")
+    #else
+    guard let home = getpwuid(getuid())?.pointee.pw_dir else { throw Fail.internal("no home directory") }
+    let dir = URL(fileURLWithPath: String(cString: home)).appendingPathComponent("Library/Application Support/inkan")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    return dir.appendingPathComponent("lock")
+    #endif
+}
+
+/// True if a touch approved something in the last 3 s: the finger may still be on the sensor.
+func justApproved(_ lock: Int32, now: Date = Date()) -> Bool {
+    var st = stat()
+    guard fstat(lock, &st) == 0, st.st_size > 0 else { return false }   // made, but nothing approved yet
+    return abs(now.timeIntervalSince1970 - Double(st.st_mtimespec.tv_sec)) < 3
+}
+
+func noteApproved(_ lock: Int32) { _ = pwrite(lock, "1", 1, 0) }
 
 /// False over SSH or with the screen locked: there is nobody to show the window to.
 func windowServerAvailable() -> Bool {
@@ -37,9 +60,10 @@ func openCommand() throws {
     try refuse(caller, headers)
     let keys = try KeyStore()
     for b in blobs { _ = try keys.load(b.keyID) }         // a key that is gone is exit 4, before any window
-    try acquirePromptLock(for: caller)
+    let lock = try acquirePromptLock(for: caller)
 
     let unseal: (LAContext) throws -> Data = { ctx in
+        noteApproved(lock)
         try refuse(caller, headers)       // it may have changed while the window was up
         var loaded: [Data: Agreer] = [:]  // one key object for all its blobs
         let plains = try blobs.map { b -> Data in
@@ -61,7 +85,7 @@ func openCommand() throws {
     guard windowServerAvailable() else { throw Fail.unavailable("no window server: this is an SSH session or the screen is locked") }
     let status = assess(caller, seen: Seen.load())
     let model = panelModel(headers: headers, use: use, caller: caller, status: status)
-    plain = try Prompt(model: model, sealedBy: headers[0].sealedBy, caller: caller, authenticate: Prompt.realAuthenticate, unseal: unseal).run().get()
+    plain = try Prompt(model: model, sealedBy: headers[0].sealedBy, caller: caller, authenticate: Prompt.realAuthenticate, unseal: unseal, soon: justApproved(lock)).run().get()
     #endif
     guard stillThere(caller) else { throw Fail.cancelled }   // it must still be there to read the answer
     try recordSeen(caller)                                   // only now: after an unseal that worked

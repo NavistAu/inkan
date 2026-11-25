@@ -9,7 +9,8 @@ import LocalAuthenticationEmbeddedUI
 // only the sensor. Deny, Esc and Cmd-. cancel.
 
 let promptTimeout: TimeInterval = 60
-let armDelay: TimeInterval = 1.5     // Full only: a finger already on the sensor must not approve it
+let armDelay: TimeInterval = 1.5     // Full, or straight after another approval: a finger already on the sensor must not approve it
+let narrowDelay: TimeInterval = 0.6
 let countdownSeconds: TimeInterval = 10
 
 final class PromptWindow: NSWindow {
@@ -55,6 +56,15 @@ func errorState(_ f: Fail, sealedBy: String) -> ErrorState {
     }
 }
 
+/// Does any listed window lie over f? Our own, invisible ones, and those of a program `exempt` accepts do not count.
+func coveredBy(_ list: [[String: Any]], _ f: CGRect, exempt: (pid_t) -> Bool) -> Bool {
+    list.contains { d in
+        guard let pid = d[kCGWindowOwnerPID as String] as? Int32, pid != getpid(), (d[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+              let b = d[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b), r.intersects(f) else { return false }
+        return !exempt(pid)
+    }
+}
+
 final class Prompt: NSObject {
     typealias Authenticate = (LAContext, @escaping (Bool, Error?) -> Void) -> Void
 
@@ -76,18 +86,19 @@ final class Prompt: NSObject {
     private var started = false
     private var approved = false
     private var shownAt = Date()
+    private var clearSince = Date()      // since when all of the window could be seen
     private var errorUntil: Date?
     private var errorOutcome: Fail?
     private var timer: Timer?
     private var signals: [DispatchSourceSignal] = []
 
-    init(model: PanelModel, sealedBy: String, caller: Caller, authenticate: @escaping Authenticate, unseal: @escaping (LAContext) throws -> Data) {
+    init(model: PanelModel, sealedBy: String, caller: Caller, authenticate: @escaping Authenticate, unseal: @escaping (LAContext) throws -> Data, soon: Bool = false) {
         self.model = model
         self.sealedBy = sealedBy
         self.caller = caller
         self.authenticate = authenticate
         self.unseal = unseal
-        delay = model.level == .full ? armDelay : 0.3
+        delay = model.level == .full || soon ? armDelay : narrowDelay
     }
 
     /// The real evaluation: approve use of the key, with the key's own flags, so the context satisfies it
@@ -118,7 +129,7 @@ final class Prompt: NSObject {
         let glyph: NSView = offscreen ? NSView() : LAAuthenticationView(context: ctx, controlSize: .regular)
         showPanel(glyph: glyph, error: nil)
         if !offscreen, let window {
-            window.level = .floating
+            window.level = .screenSaver   // over anything an ordinary program floats
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             // VoiceOver reads the request because it has the focus; an announcement would be talked over.
             window.initialFirstResponder = panel?.request
@@ -127,6 +138,7 @@ final class Prompt: NSObject {
             app.activate(ignoringOtherApps: true)
         }
         shownAt = Date()
+        clearSince = shownAt
 
         for sig in [SIGINT, SIGTERM, SIGHUP] {
             signal(sig, SIG_IGN)
@@ -187,7 +199,24 @@ final class Prompt: NSObject {
     private func resize(_ w: NSWindow, to size: NSSize) {
         let top = w.frame.maxY
         w.setContentSize(size)
-        w.setFrameTopLeftPoint(NSPoint(x: w.frame.minX, y: top))
+        let bottom = (w.screen ?? NSScreen.main)?.visibleFrame.minY ?? 0
+        w.setFrameTopLeftPoint(NSPoint(x: w.frame.minX, y: max(top, bottom + w.frame.height)))   // DENY stays on the screen
+    }
+
+    private func wholeWindowOnScreen() -> Bool {
+        guard let f = window?.frame else { return offscreen }
+        return [NSPoint(x: f.minX, y: f.minY), NSPoint(x: f.maxX - 1, y: f.minY), NSPoint(x: f.minX, y: f.maxY - 1), NSPoint(x: f.maxX - 1, y: f.maxY - 1)]
+            .allSatisfy { p in NSScreen.screens.contains { $0.frame.contains(p) } }
+    }
+
+    /// True if another program's window lies over ours. Apple's own system programs, which nothing else can draw in,
+    /// do not count (the cursor, VoiceOver).
+    private func covered() -> Bool {
+        guard let w = window, w.windowNumber > 0,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], CGWindowID(w.windowNumber)) as? [[String: Any]] else { return false }
+        let top = NSScreen.screens.first?.frame.maxY ?? 0   // the window list counts down from the first screen's top
+        let f = CGRect(x: w.frame.minX, y: top - w.frame.maxY, width: w.frame.width, height: w.frame.height)
+        return coveredBy(list, f) { procPath($0)?.hasPrefix("/System/") == true }
     }
 
     func cancel() {
@@ -210,12 +239,18 @@ final class Prompt: NSObject {
         }
         guard !approved else { return }
         let elapsed = now.timeIntervalSince(shownAt)
-        if !started && elapsed >= delay {
+        if !started, !wholeWindowOnScreen() || covered() {
+            clearSince = now
+            window?.orderFrontRegardless()
+        }
+        if started, covered() { return finish(.failure(.cancelled)) }
+        let clear = now.timeIntervalSince(clearSince)
+        if !started && clear >= delay {
             started = true
             panel?.arming = nil
             startAuth()
         }
-        if !started, delay >= 1 { panel?.arming = delay - elapsed }
+        if !started, delay >= 1 { panel?.arming = delay - clear }
         let left = timeout - elapsed
         if left <= 0 { return finish(.failure(.timeout)) }
         panel?.countdown = left <= countdownSeconds ? left / countdownSeconds : nil
@@ -226,6 +261,7 @@ final class Prompt: NSObject {
             DispatchQueue.main.async {
                 guard let self, self.outcome == nil, self.errorUntil == nil else { return }
                 guard ok else { return self.refused(classify(err ?? Fail.cancelled)) }
+                if self.covered() { return self.finish(.failure(.cancelled)) }
                 self.approved = true
                 self.panel?.countdown = nil
                 // The ECDH, off the main thread: if it needs UI in our view, the main loop must stay free to host it.

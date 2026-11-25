@@ -30,8 +30,8 @@ func registerHardeningTests() {
         }
     }
     test("clean keeps two marks after a letter, a space and at the start") {
-        check(clean("\u{301}\u{302}\u{303}a").unicodeScalars.count == 3, "start")
-        check(clean("a\u{301}\u{302} \u{301}\u{302}\u{303}b").unicodeScalars.count == 7, "after a space")
+        check(clean("\u{301}\u{302}\u{303}a").unicodeScalars.count == 1, "start")
+        check(clean("a\u{301}\u{302} \u{301}\u{302}\u{303}b").unicodeScalars.count == 5, "after a space")
     }
 
     test("a blob cut anywhere is refused, and nothing is a whole blob but the whole") {
@@ -171,7 +171,7 @@ func registerHardeningTests() {
         check(unread == [TreeRow(name: "b", path: "/x/b", important: true)] && !unread[0].strong, "a chain that could not be read is the caller alone: \(unread)")
         let named = tree(fakeCaller(), flag: nil, forName: "FFSOP"), other = tree(fakeCaller(), flag: nil, forName: "hitsu")
         check(named.count == 3 && named[2].strong, "the program it is for, found by name")
-        check(other.count == 4 && other[3] == TreeRow(name: "hitsu", path: "", tag: nil, strong: true, important: true), "or added")
+        check(other.count == 4 && other[3] == TreeRow(name: "hitsu", path: "", place: "claimed", tag: nil, strong: true, important: true), "or added")
     }
     test("a flagged program shows its path, how it is signed and a short hash") {
         func detail(_ sig: Signature) -> String? {

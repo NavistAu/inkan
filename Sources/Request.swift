@@ -98,8 +98,8 @@ func parseRequest(_ data: Data) throws -> Request {
         }
     }
 
-    // `for` is a program: a path shows as its base name.
-    var forName = try string(use, "for").map { $0.contains("/") ? ($0 as NSString).lastPathComponent : $0 }.map { clean($0) }
+    // `for` is a program: a path shows as its base name, and no slash is left.
+    var forName = try string(use, "for").map { clean(hasSlash($0) ? (clean($0, max: .max) as NSString).lastPathComponent : $0) }.map { String(String.UnicodeScalarView($0.unicodeScalars.filter { $0 != "/" })) }
     if forName?.isEmpty == true { forName = nil }
     var service = try string(use, "service").map { clean($0) }
     if service?.isEmpty == true { service = nil }

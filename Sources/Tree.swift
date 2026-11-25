@@ -35,7 +35,7 @@ func iconView(app: String?, letter: String = "", symbol: String? = nil, color: N
 /// from the caller, so one that could leave the folder, or a large or odd file, gets none.
 /// shortcut: by vault name only, add the account when two accounts' vaults share a name and differ in icon.
 func vaultPicture(_ service: String, _ vault: String, in dir: URL) -> NSImage? {
-    for n in [service, vault] where n.isEmpty || n.hasPrefix(".") || n.contains("/") || n.contains("\0") { return nil }
+    for n in [service, vault] where n.isEmpty || n.hasPrefix(".") || hasSlash(n) || n.contains("\0") { return nil }
     let url = dir.appendingPathComponent("icons/\(service)/\(vault).png")
     guard let v = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), v.isRegularFile == true,
           (v.fileSize ?? .max) <= 262_144, let d = try? Data(contentsOf: url), d.starts(with: [0x89, 0x50, 0x4E, 0x47]),
@@ -86,7 +86,7 @@ func appPath(_ path: String) -> String? {
 }
 
 func installedApp(_ name: String) -> String? {
-    guard !name.isEmpty, !name.contains("/") else { return nil }
+    guard !name.isEmpty, !hasSlash(name) else { return nil }
     let p = "/Applications/\(name).app"
     return FileManager.default.fileExists(atPath: p) ? p : nil
 }

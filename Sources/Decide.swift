@@ -66,20 +66,22 @@ func callerFlag(_ status: CallerStatus) -> Flag? {
     case .new: return Flag(word: "new", level: .full)
     case .changed(let last): return Flag(word: "changed " + shortDate(last), level: .full)
     case .script: return Flag(word: "script", level: .full)
+    case .injectable: return Flag(word: "unprotected", level: .full)
     case .unsigned: return Flag(word: "unsigned", level: .full)
     case .unverified: return Flag(word: "unknown", level: .full)
     }
 }
 
-func decide(use: Use?, status: CallerStatus) -> (Level, [Flag]) {
+/// The count is of the items named or the blobs released, whichever is more: the items are the caller's word.
+func decide(use: Use?, status: CallerStatus, blobs: Int = 1) -> (Level, [Flag]) {
     var flags = [callerFlag(status)].compactMap { $0 }
     guard let use, !use.items.isEmpty, !use.everything else {
         return (.full, flags + [Flag(word: "everything", level: .full)])
     }
-    if !flags.isEmpty { return (.full, flags) }
-    if use.items.count > broadThreshold { flags.append(Flag(word: "\(use.items.count) secrets", level: .broad)) }
+    let full = !flags.isEmpty, count = max(use.items.count, blobs)
+    if count > broadThreshold { flags.append(Flag(word: "\(count) secrets", level: .broad)) }
     if accounts(use).count > 1 { flags.append(Flag(word: "\(accounts(use).count) accounts", level: .broad)) }
-    return (flags.isEmpty ? .narrow : .broad, flags)
+    return (full ? .full : flags.isEmpty ? .narrow : .broad, flags)
 }
 
 func groups(_ use: Use) -> [Group] {
@@ -143,7 +145,7 @@ func tree(_ caller: Caller, flag: Flag?, forName: String?) -> [TreeRow] {
     }
     if let f = forName {
         if let ix = rows.firstIndex(where: { $0.name.lowercased() == f.lowercased() }) { rows[ix].strong = true }
-        else { rows.append(TreeRow(name: f, path: "", tag: nil, strong: true)) }
+        else { rows.append(TreeRow(name: f, path: "", place: "claimed", tag: nil, strong: true)) }
     }
     // Shown: the agent, the program it is for (or the caller), anything flagged, and with no agent the app it began in.
     let agent = rows.contains { $0.session != nil && $0.strong }
@@ -152,7 +154,7 @@ func tree(_ caller: Caller, flag: Flag?, forName: String?) -> [TreeRow] {
 }
 
 func panelModel(headers: [Header], use: Use?, caller: Caller, status: CallerStatus) -> PanelModel {
-    let (level, flags) = decide(use: use, status: status)
+    let (level, flags) = decide(use: use, status: status, blobs: headers.count)
     let rows = tree(caller, flag: callerFlag(status), forName: use?.forName)
     let everything = flags.contains { $0.word == "everything" }
     let gs = everything ? headers.map { Group(service: clean($0.service ?? $0.label), account: Set(headers.map(\.account)).count > 1 ? clean($0.account ?? "") : "", vault: clean($0.vault ?? ""), rows: [ItemRow(item: "Everything", field: "")]) } : groups(use!)

@@ -8,6 +8,8 @@ let panelWidth: CGFloat = 790
 let sideWidth: CGFloat = 250
 let denyHeight: CGFloat = 72
 let maxVisibleRows = 8
+let maxTextHeight: CGFloat = 180
+let maxLineHeight: CGFloat = 100
 
 class FlippedView: NSView {
     override var isFlipped: Bool { true }
@@ -34,8 +36,9 @@ func attr(_ s: String, _ font: NSFont, _ color: NSColor) -> NSMutableAttributedS
 }
 
 /// A label that wraps at `width` and is as tall as its text needs. Words wrap by
-/// word and a word wider than the line by character: nothing is truncated.
-func wrapped(_ a: NSAttributedString, x: CGFloat, y: CGFloat, width: CGFloat, align: NSTextAlignment = .left) -> NSTextField {
+/// word and a word wider than the line by character. Ordinary text is never cut; of wide or
+/// tall glyphs the middle goes, so that nothing can push DENY off the screen.
+func wrapped(_ a: NSAttributedString, x: CGFloat, y: CGFloat, width: CGFloat, align: NSTextAlignment = .left, limit: CGFloat = maxTextHeight) -> NSTextField {
     let m = NSMutableAttributedString(attributedString: a)
     let p = NSMutableParagraphStyle()
     p.lineBreakMode = .byWordWrapping
@@ -46,7 +49,13 @@ func wrapped(_ a: NSAttributedString, x: CGFloat, y: CGFloat, width: CGFloat, al
     f.isSelectable = false
     // A label's text is inset 2 pt on each side by its cell.
     let h = f.sizeThatFits(NSSize(width: width + 4, height: .greatestFiniteMagnitude)).height
-    f.frame = NSRect(x: x - 2, y: y, width: width + 4, height: ceil(h))
+    if h > limit, m.length > 8 {
+        let keep = m.length * 3 / 4, head = keep / 2
+        let cut = (m.string as NSString).rangeOfComposedCharacterSequences(for: NSRange(location: head, length: m.length - keep))
+        m.replaceCharacters(in: cut, with: "…")
+        return wrapped(m, x: x, y: y, width: width, align: align, limit: limit)
+    }
+    f.frame = NSRect(x: x - 2, y: y, width: width + 4, height: min(ceil(h), limit))
     return f
 }
 
@@ -180,9 +189,9 @@ final class PanelView: FillView {
     private func line(_ icon: NSView, _ title: String, _ sub: String?, indent: CGFloat, y: CGFloat, in v: NSView, width: CGFloat) -> CGFloat {
         let x = 16 + indent * 30
         let s = icon.frame.width
-        let t = wrapped(attr(title, ui(19, .semibold), Palette.text), x: x + s + 14, y: 0, width: width - x - s - 14)
+        let t = wrapped(attr(title, ui(19, .semibold), Palette.text), x: x + s + 14, y: 0, width: width - x - s - 14, limit: maxLineHeight)
         var parts = [t]
-        if let sub, !sub.isEmpty { parts.append(wrapped(attr(sub, ui(15), v === content ? Palette.secondary : Palette.field), x: x + s + 14, y: 0, width: width - x - s - 14)) }
+        if let sub, !sub.isEmpty { parts.append(wrapped(attr(sub, ui(15), v === content ? Palette.secondary : Palette.field), x: x + s + 14, y: 0, width: width - x - s - 14, limit: maxLineHeight)) }
         let th = parts.reduce(0) { $0 + $1.frame.height }
         let h = max(56, th + 12)
         icon.frame.origin = NSPoint(x: x, y: y + (h - s) / 2)
@@ -197,7 +206,7 @@ final class PanelView: FillView {
         var glyph = auth.fittingSize
         if glyph.width < 8 || glyph.height < 8 { glyph = NSSize(width: 64, height: 64) }
         let total = model.groups.reduce(0) { $0 + $1.rows.count }
-        let single = total == 1
+        let single = total == 1 && model.groups.allSatisfy { $0.rows[0].field.count <= 64 }   // many fields need the list, which scrolls
         var y: CGFloat = 0
         if let h = model.heading {
             let l = wrapped(attr("▲ " + h, ui(18, .semibold), Palette.amber), x: 16, y: 0, width: w - 32)
@@ -228,7 +237,7 @@ final class PanelView: FillView {
             if !g.vault.isEmpty { y = vaultLine(g, 40, g.service.isEmpty ? 0 : 1, y, in: content, w) }
             let s: CGFloat = 58, x: CGFloat = 16 + (g.vault.isEmpty ? 30 : 60), tx = x + s + 14, tw = w - tx - 14 - sensor
             var parts = [wrapped(attr(r.item, ui(24, .bold), Palette.text), x: tx, y: 0, width: tw)]
-            if !r.field.isEmpty { parts.append(wrapped(attr(r.field, ui(18), Palette.field), x: tx, y: 0, width: tw)) }
+            if !r.field.isEmpty { parts.append(wrapped(attr(r.field, ui(18), Palette.field), x: tx, y: 0, width: tw, limit: 120)) }
             let th = parts.reduce(0) { $0 + $1.frame.height }
             h = max(100, th + 28)
             let icon = itemIcon(s)
@@ -239,7 +248,8 @@ final class PanelView: FillView {
         } else {
             let heads = Set(model.groups.map { [$0.service, $0.account] })
             if heads.count == 1, let g = model.groups.first, !g.service.isEmpty { y = serviceLine(g, y, in: content, w) }
-            let scrolls = total > maxVisibleRows
+            // Wide text can make few rows tall, so those scroll too.
+            let scrolls = total > maxVisibleRows || total * 40 + model.groups.count * 69 > 460 || model.groups.flatMap(\.rows).contains { attr($0.item + "  " + $0.field, ui(18, .bold), .black).size().width > 900 }
             let lw = w - 14 - sensor - (scrolls ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) + 4 : 0)
             let doc = FlippedView()
             var dy: CGFloat = 0, last: [String] = []
@@ -259,7 +269,7 @@ final class PanelView: FillView {
                     let s: CGFloat = 28, x: CGFloat = g.vault.isEmpty ? 16 : 62, tx = x + s + 12
                     let a = attr(r.item, ui(18, .bold), Palette.text)
                     if !r.field.isEmpty { a.append(attr("  " + r.field, ui(16), Palette.field)) }
-                    let t = wrapped(a, x: tx, y: 0, width: lw - tx)
+                    let t = wrapped(a, x: tx, y: 0, width: lw - tx, limit: scrolls ? .greatestFiniteMagnitude : maxTextHeight)
                     let rh = max(40, t.frame.height + 10)
                     let icon = itemIcon(s)
                     icon.frame.origin = NSPoint(x: x, y: dy + (rh - s) / 2)

@@ -53,6 +53,7 @@ func registerTests() {
     registerBlobTests()
     registerDecideTests()
     registerCallerTests()
+    registerReviewTests()
     registerPromptTests()
     registerLayoutTests()
     registerHardeningTests()
@@ -549,7 +550,7 @@ func registerPromptTests() {
         check(rings(p)[0].isHidden && glyph.alphaValue == 1, "live")
     }
     test("Touch ID is not evaluating during the arming delay on Full, and starts at once on Narrow") {
-        for (level, lo, hi) in [(Level.full, 1.5, 2.2), (Level.narrow, 0.25, 0.8)] {
+        for (level, lo, hi) in [(Level.full, 1.5, 2.2), (Level.narrow, 0.55, 1.1)] {
             let t0 = Date()
             var first: Date?
             let p = offscreenPrompt(level: level, auth: { _, reply in first = first ?? Date(); reply(true, nil) })

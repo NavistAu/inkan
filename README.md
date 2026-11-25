@@ -37,6 +37,8 @@ Needs the Xcode Command Line Tools. No Xcode project, no dependencies, macOS 12 
 - `--lock`: only the program that sealed it may open it; any other is refused, with no window.
   It is tied to the caller's designated requirement: for an ad hoc signature, that exact build.
   A caller that exec'd after starting inkan is refused too, as it may have become the program.
+  The caller needs the hardened runtime, with no entitlement that lets other code in
+  (`get-task-allow`, `allow-dyld-environment-variables`, `disable-library-validation`).
 
 `open` takes `blob`, or `blobs` (several, under one touch; the answer is a JSON array of base64).
 
@@ -60,13 +62,15 @@ fetches one.
 
 - **Narrow**: a caller approved before, at most 5 items, one account.
 - **Broad**: a known caller and more than 5 items, or several accounts. Said in amber over the items.
-- **Full**: the stated use is everything or missing, or the caller is new, changed, unsigned
-  or could not be checked. Said beside the caller, and Touch ID is not evaluating for the first 1.5 s.
+- **Full**: the stated use is everything or missing, or the caller is new, changed, unsigned,
+  unprotected (other code can be put into it) or could not be checked. Said beside the caller, and Touch ID is not evaluating for the first 1.5 s, nor
+  for the first 1.5 s of any window within 3 s of an approval.
 
 A caller is recorded as seen only after a successful unseal.
 
 A shell or interpreter as the direct caller (zsh, bash, python3.12, Python, node, perl, ruby ...)
-is always Full and never recorded: the kernel shows only the interpreter, so one approval would
+is always Full and never recorded, and so is a program that runs what it is told to (make, find, git,
+ssh, uv ...) or is unprotected: the kernel shows only the interpreter, so one approval would
 make every later script look known. It is matched by the resolved executable's name,
 case-insensitively and without version suffix. Remaining limit: a renamed or copied interpreter
 is not recognised, and is treated like any other program.

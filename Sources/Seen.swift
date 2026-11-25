@@ -43,6 +43,7 @@ enum CallerStatus: Equatable {
     case new
     case changed(lastApproved: String) // same path, another hash: a rebuild looks like this
     case script                        // a shell or interpreter: it runs scripts the helper cannot check
+    case injectable                    // other code can be put into it
     case unsigned(String)
     case unverified                    // exited, changed or could not be inspected
 }
@@ -54,6 +55,7 @@ func assess(_ c: Caller, seen: Seen) -> CallerStatus {
     case .unchecked: return .unverified
     case .invalid(let why): return .unsigned(why)
     case .valid(let hash, _, _):
+        if c.injectable { return .injectable }
         if let e = seen.entries[hash] { return .known(count: e.count, last: e.last) }
         if let last = seen.entries.values.filter({ $0.path == path }).map(\.last).max() { return .changed(lastApproved: last) }
         return .new
@@ -61,9 +63,9 @@ func assess(_ c: Caller, seen: Seen) -> CallerStatus {
 }
 
 /// Records the caller after a successful unseal. A caller without a valid hash is not recorded,
-/// and neither is a shell or interpreter: one approval would make every script it runs known.
+/// nor one that other code can be put into, and neither is a shell or interpreter: one approval would make every script it runs known.
 func recordSeen(_ c: Caller) throws {
-    guard !c.runsScripts, case .valid(let hash, _, _) = c.signature, let path = c.path else { return }
+    guard !c.runsScripts, !c.injectable, case .valid(let hash, _, _) = c.signature, let path = c.path else { return }
     var seen = Seen.load()
     seen.record(cdhash: hash, path: path, now: ISO8601DateFormatter().string(from: Date()))
     try seen.save()

@@ -222,7 +222,7 @@ private func fuzzRequest(_ r: Rng) {
     for c in u.command { expectSafe(c, "command word") }
     expectSafe(u.service, "service")
     expectSafe(u.forName, "for")
-    expect(u.forName?.contains("/") != true, "for keeps a path")
+    expect(u.forName.map(hasSlash) != true, "for keeps a path")
     expect(u.service != "" && u.forName != "", "empty string kept as a name")
     expect(u.everything == (raw["everything"] as? Bool ?? false), "everything changed")
 }
@@ -308,7 +308,8 @@ private func fuzzSeen(_ r: Rng) {
     else if c.signature == .unchecked { want = .unverified }
     else if case .invalid(let why) = c.signature { want = .unsigned(why) }
     else if case .valid(let h, _, _) = c.signature {
-        if let e = seen.entries[h] { want = .known(count: e.count, last: e.last) }
+        if c.injectable { want = .injectable }
+        else if let e = seen.entries[h] { want = .known(count: e.count, last: e.last) }
         else if let last = seen.entries.values.filter({ $0.path == c.path }).map(\.last).max() { want = .changed(lastApproved: last) }
         else { want = .new }
     } else { want = .unverified }
@@ -318,7 +319,7 @@ private func fuzzSeen(_ r: Rng) {
     try! enc.encode(seen.entries).write(to: url)
     try! recordSeen(c)
     let after = Seen.load().entries
-    if !c.runsScripts, case .valid(let h, _, _) = c.signature, c.path != nil { expect(after[h]?.count == (seen.entries[h]?.count ?? 0) + 1, "a checked caller is not recorded") }
+    if !c.runsScripts, !c.injectable, case .valid(let h, _, _) = c.signature, c.path != nil { expect(after[h]?.count == (seen.entries[h]?.count ?? 0) + 1, "a checked caller is not recorded") }
     else { expect(after == seen.entries, "an unchecked caller was recorded") }
 }
 
@@ -332,7 +333,7 @@ private func randomCaller(_ r: Rng, hash: String? = nil, seen: Seen = Seen()) ->
         ChainLink(name: clean(nasty(r)), path: r.pick(paths), interpreter: r.chance(30), session: r.chance(25) ? clean(nasty(r)) : nil,
                   place: r.chance(25) ? clean(nasty(r)) : nil, script: r.chance(20) ? clean(nasty(r)) : nil)
     }
-    return Caller(pid: 100, start: 1, path: path, signature: sig, chain: chain, verified: r.chance(85), runsScripts: r.chance(20))
+    return Caller(pid: 100, start: 1, path: path, signature: sig, chain: chain, verified: r.chance(85), runsScripts: r.chance(20), injectable: r.chance(20))
 }
 
 private func fuzzSession(_ r: Rng) {
@@ -357,10 +358,12 @@ private func fuzzSession(_ r: Rng) {
     try? FileManager.default.removeItem(at: home)
 }
 
-private func expectedLevel(_ use: Use?, _ status: CallerStatus) -> Level {
+private func isBroad(_ use: Use, _ blobs: Int) -> Bool { use.items.count > 5 || blobs > 5 || Set(use.items.map(\.account)).count > 1 }
+
+private func expectedLevel(_ use: Use?, _ status: CallerStatus, _ blobs: Int) -> Level {
     guard case .known = status else { return .full }
     guard let use, !use.items.isEmpty, !use.everything else { return .full }
-    return use.items.count > 5 || Set(use.items.map(\.account)).count > 1 ? .broad : .narrow
+    return isBroad(use, blobs) ? .broad : .narrow
 }
 
 private func fuzzDecide(_ r: Rng) {
@@ -371,7 +374,7 @@ private func fuzzDecide(_ r: Rng) {
     let u = Use(verb: r.pick(verbs), service: r.chance(70) ? "1Password" : nil, items: items, everything: r.chance(15), forName: r.chance(50) ? clean(r.pick(["ffsop", "Ghostty", "ghostty", nasty(r)])) : nil, command: [])
     var headers = [randomHeader(r)]
     if r.chance(60) {   // sealed to the vaults: the same two words, dirtied
-        headers = (0..<1 + r.int(3)).map { _ in var h = randomHeader(r); h.service = "svc"; h.account = taint(r.pick(words), r); h.vault = taint(r.pick(words), r); return h }
+        headers = (0..<1 + r.int(r.chance(20) ? 8 : 3)).map { _ in var h = randomHeader(r); h.service = "svc"; h.account = taint(r.pick(words), r); h.vault = taint(r.pick(words), r); return h }
         if r.chance(30) { headers[0].service = "other" }
         if r.chance(10) { headers[0].vault = nil }
     } else if r.chance(10) { headers.append(randomHeader(r)) }
@@ -385,10 +388,11 @@ private func fuzzDecide(_ r: Rng) {
         expect(Set(b.items.map { [$0.account, $0.vault] }) == sealedTo && b.service == clean(headers[0].service!), "bind let through items not in the vaults of the blobs")
     }
     let m = panelModel(headers: headers, use: bound, caller: caller, status: status)
-    let want = expectedLevel(bound, status)
+    let want = expectedLevel(bound, status, headers.count)
     expect(m.level == want, "level \(m.level), the flags justify \(want)")
     expect(m.everything == (bound == nil || bound!.items.isEmpty || bound!.everything), "everything is \(m.everything)")
-    expect((m.heading != nil) == (want == .broad), "heading \(String(describing: m.heading)) for \(want)")
+    let counted = !m.everything && isBroad(bound!, headers.count)
+    expect((m.heading != nil) == counted, "heading \(String(describing: m.heading)) for \(want)")
     expect(!m.tree.isEmpty && m.tree.last!.important && m.tree.allSatisfy { $0.tag == nil || $0.important }, "the caller or a flagged program is folded away")
     if case .known = status {} else { expect(m.tree.contains { $0.tag != nil } && m.spoken.unicodeScalars.starts(with: "Warning: ".unicodeScalars), "a flagged caller is not marked") }
     expect(m.spoken.contains("Touch ID") && m.spoken.contains("Escape"), "spoken lacks the instructions")

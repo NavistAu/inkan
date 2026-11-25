@@ -24,7 +24,7 @@ struct ChainLink: Equatable {
 
 /// The Claude Code session a process is, from the file Claude Code keeps per process. The
 /// start time must match, so that a reused pid is not given a dead session's name. The file
-/// is the user's own and writable: it says which agent, and is not a check of one.
+/// is the user's own and writable: its name is only a label, read for a process that is Claude Code.
 func agentSession(pid: pid_t, start: UInt64, home: String = NSHomeDirectory()) -> (name: String, place: String)? {
     struct S: Decodable { var pid: Int32; var name: String?; var cwd: String?; var procStart: String }
     guard let d = FileManager.default.contents(atPath: "\(home)/.claude/sessions/\(pid).json"), let s = try? JSONDecoder().decode(S.self, from: d),
@@ -45,6 +45,7 @@ struct Caller: Equatable {
     var chain: [ChainLink]     // outermost first, ending with the caller itself
     var verified: Bool
     var runsScripts = false    // a shell or interpreter: what it runs cannot be checked
+    var injectable = false     // not protected from code put into it: its signature says nothing of what it runs
 
     var name: String { path.map { clean(($0 as NSString).lastPathComponent) } ?? "unknown program" }
     static let unknown = Caller(pid: 0, start: 0, path: nil, signature: .unchecked, chain: [], verified: false)
@@ -74,11 +75,33 @@ func checkSignature(pid: pid_t) -> Signature {
     return .valid(cdhash: hex(unique), adHoc: flags & SecCodeSignatureFlags.adhoc.rawValue != 0, team: d[kSecCodeInfoTeamIdentifier as String] as? String)
 }
 
+@_silgen_name("csops") private func csops(_ pid: pid_t, _ op: UInt32, _ out: UnsafeMutableRawPointer, _ size: Int) -> Int32
+
+/// The entitlements that let other code into a hardened program.
+let openDoors = ["com.apple.security.get-task-allow", "com.apple.security.cs.allow-dyld-environment-variables", "com.apple.security.cs.disable-library-validation"]
+
+/// True if code could have been put into the running program (DYLD_INSERT_LIBRARIES, a library,
+/// a debugger): it has no hardened runtime, or an entitlement undoes it. Unreadable counts as true.
+func injectable(pid: pid_t) -> Bool {
+    var flags: UInt32 = 0
+    let runtime: UInt32 = 0x10000, taskAllow: UInt32 = 0x4, debugged: UInt32 = 0x1000_0000   // CS_RUNTIME, CS_GET_TASK_ALLOW, CS_DEBUGGED
+    guard csops(pid, 0, &flags, 4) == 0, flags & runtime != 0, flags & (taskAllow | debugged) == 0 else { return true }
+    var code: SecCode?, stat: SecStaticCode?, info: CFDictionary?
+    guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess, let code,
+          SecCodeCheckValidity(code, [], nil) == errSecSuccess,   // ties the file read below to what runs
+          SecCodeCopyStaticCode(code, [], &stat) == errSecSuccess, let stat,
+          SecCodeCopySigningInformation(stat, SecCSFlags(rawValue: kSecCSSigningInformation | kSecCSRequirementInformation), &info) == errSecSuccess,
+          let d = info as? [String: Any] else { return true }
+    let ent = d[kSecCodeInfoEntitlementsDict as String] as? [String: Any]
+    if ent == nil, d[kSecCodeInfoEntitlements as String] != nil { return true }
+    return openDoors.contains { ent?[$0] != nil && ent?[$0] as? Bool != false }
+}
+
 /// The requirement that names the code the caller runs now: its designated requirement, which
 /// for an ad hoc signature is that exact build. Nil for a caller nothing can be tied to.
 func requirement(of c: Caller) -> String? {
     var code: SecCode?, stat: SecStaticCode?, req: SecRequirement?, text: CFString?
-    guard c.verified, !c.runsScripts, case .valid = c.signature,
+    guard c.verified, !c.runsScripts, !c.injectable, case .valid = c.signature,
           SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: c.pid] as CFDictionary, [], &code) == errSecSuccess, let code,
           SecCodeCopyStaticCode(code, [], &stat) == errSecSuccess, let stat,
           SecCodeCopyDesignatedRequirement(stat, [], &req) == errSecSuccess, let req,
@@ -90,10 +113,10 @@ func requirement(of c: Caller) -> String? {
 /// True only if the caller is verified and the code it runs meets the requirement.
 func meets(_ c: Caller, _ requirement: String) -> Bool {
     var code: SecCode?, req: SecRequirement?
-    guard c.verified, !c.runsScripts, SecRequirementCreateWithString(requirement as CFString, [], &req) == errSecSuccess, let req,
+    guard c.verified, !c.runsScripts, !c.injectable, SecRequirementCreateWithString(requirement as CFString, [], &req) == errSecSuccess, let req,
           SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: c.pid] as CFDictionary, [], &code) == errSecSuccess, let code,
           SecCodeCheckValidity(code, [], req) == errSecSuccess else { return false }
-    return stillThere(c) && !swapped(parent: c.pid)
+    return stillThere(c)
 }
 
 /// The kernel counts a process's execs (idversion), and gives a child the count its parent had
@@ -111,18 +134,22 @@ func swapped(parent: pid_t) -> Bool {
 
 let shells: Set<String> = ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "env"]
 let interpreters: Set<String> = ["python", "pythonw", "node", "nodejs", "deno", "bun", "ruby", "perl", "php", "lua", "luajit", "osascript",
-                                 "java", "pwsh", "powershell", "tclsh", "wish", "rscript", "swift"]
+                                 "java", "pwsh", "powershell", "tclsh", "wish", "rscript", "swift",
+                                 // Not interpreters, but they run what they are told to.
+                                 "make", "gmake", "ninja", "xargs", "find", "git", "ssh", "awk", "gawk", "expect", "script", "nohup", "open", "sudo",
+                                 "time", "nice", "timeout", "uv", "uvx", "npm", "npx", "just", "task", "go", "cargo", "launchctl", "lldb", "gdb"]
 
 /// True if the program at path runs scripts: a shell or an interpreter. The kernel shows
 /// only the interpreter for `python3 script.py`, so such a caller's identity says nothing
 /// about the script. Matched by the resolved executable's name, case-insensitively and
 /// without a version suffix (python3.12, Python in Python.app, node22), never by prefix.
-/// Remaining limit: a renamed or copied interpreter is not recognised.
+/// A renamed one is not recognised, but most can load code, and are then `injectable`.
 func runsScripts(_ path: String) -> Bool {
     let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().lastPathComponent.lowercased()
     for name in [real, URL(fileURLWithPath: path).lastPathComponent.lowercased()] {
         let base = String(name.reversed().drop { "0123456789._-".contains($0) }.reversed())
-        if shells.contains(name) || shells.contains(base) || interpreters.contains(base) { return true }
+        let freeThreaded = name.hasPrefix("python") && name.hasSuffix("t") && name.dropFirst(6).dropLast().allSatisfy { "0123456789.".contains($0) }
+        if freeThreaded || shells.contains(name) || shells.contains(base) || interpreters.contains(base) { return true }
     }
     return false
 }
@@ -163,6 +190,15 @@ func scriptName(_ pid: pid_t) -> String? {
     return FileManager.default.fileExists(atPath: path) ? clean((path as NSString).lastPathComponent) : nil
 }
 
+/// True if the process is Claude Code as Anthropic signed it.
+func isClaude(pid: pid_t) -> Bool {
+    var code: SecCode?, req: SecRequirement?
+    let text = "anchor apple generic and identifier \"com.anthropic.claude-code\" and certificate leaf[subject.OU] = Q6L2SF6YDW"
+    return SecRequirementCreateWithString(text as CFString, [], &req) == errSecSuccess
+        && SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess
+        && code.map { SecCodeCheckValidity($0, [], req) == errSecSuccess } == true
+}
+
 /// The process chain from pid upwards, outermost first. A shell shows its script, or the
 /// folder it is in; login and env, which only start other programs, are left out.
 func chain(from pid: pid_t) -> [ChainLink] {
@@ -173,7 +209,7 @@ func chain(from pid: pid_t) -> [ChainLink] {
         if let path = procPath(p) {
             let name = (path as NSString).lastPathComponent
             var link = ChainLink(name: clean(name), path: path, interpreter: runsScripts(path))
-            if let agent = agentSession(pid: p, start: info.start) {   // its executable is named by version
+            if let agent = agentSession(pid: p, start: info.start), isClaude(pid: p) {   // its executable is named by version
                 link = ChainLink(name: "claude", path: path, interpreter: false, session: agent.name, place: agent.place)
             } else if link.interpreter {
                 link.script = scriptName(p)
@@ -193,13 +229,14 @@ func resolveCaller() -> Caller {
     unknown.pid = pid
     guard pid > 1, let info = procInfo(pid), let path = procPath(pid) else { return unknown }
     let sig = checkSignature(pid: pid)
+    let open = injectable(pid: pid)
     let links = chain(from: pid)
     // Still the same process after all that? A parent that exited has been replaced by launchd.
     guard getppid() == pid, procInfo(pid)?.start == info.start, !swapped(parent: pid) else { return unknown }
-    return Caller(pid: pid, start: info.start, path: path, signature: sig, chain: links, verified: true, runsScripts: inkan.runsScripts(path))
+    return Caller(pid: pid, start: info.start, path: path, signature: sig, chain: links, verified: true, runsScripts: inkan.runsScripts(path), injectable: open)
 }
 
 /// False once the caller has exited (the parent is then launchd) or been replaced.
 func stillThere(_ c: Caller) -> Bool {
-    getppid() == c.pid && (!c.verified || procInfo(c.pid)?.start == c.start)
+    getppid() == c.pid && (!c.verified || (procInfo(c.pid)?.start == c.start && !swapped(parent: c.pid)))
 }

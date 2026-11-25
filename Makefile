@@ -27,6 +27,7 @@ build/inkan-test: $(SOURCES) $(wildcard Tests/*.swift)
 	mkdir -p build
 	swiftc -Onone -D TEST -target $(TARGET) -module-name inkan $(FRAMEWORKS) -o $@ \
 		$(filter-out Sources/main.swift,$(SOURCES)) $(wildcard Tests/*.swift)
+	codesign --force --options runtime --sign - $@
 
 test: build/inkan-test $(APP)
 	build/inkan-test selftest
