@@ -10,6 +10,13 @@ Handled in code, never tried on hardware:
 - **VoiceOver on an error.** The error shows for 4 seconds; it may close before it has been read out.
 - **A Mac with no Touch ID.** Nothing can be approved. There is no password fallback, by choice.
 
+Known, and not stopped:
+
+- **Two accounts with a vault of the same name** look the same unless one request names both.
+- **A program that asks for something harmless first** is known from then on, if you approve that.
+- **Names and icons come from paths and files you can write**: an app in the tree can be imitated, and a session's name edited.
+- **A screenshot overlay** or other window raised over the request cancels it.
+
 VoiceOver is not told when the countdown ends and the sensor starts working.
 
 ## Ideas
