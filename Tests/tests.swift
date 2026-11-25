@@ -60,6 +60,21 @@ func registerTests() {
 // MARK: sanitising
 
 func registerSanitiseTests() {
+    test("VoiceOver: the request first, and a tree button that survives its own press") {
+        let m = panelModel(headers: [theHeader], use: use([item(1)]), caller: fakeCaller(), status: .new)
+        for w in ["Warning: ", "asks to read a secret: ", "Touch ID", "Escape"] { check(m.spoken.contains(w), "spoken says \(w)") }
+        let p = PanelView(model: m, authView: NSView(), target: nil, cancel: nil)
+        check((p.accessibilityChildren()?.first as? RequestView)?.accessibilityValue() as? String == m.spoken, "read first")
+        check(p.request.acceptsFirstResponder, "takes the first focus")
+        let rows = [TreeRow(name: "a", path: "", tag: nil), TreeRow(name: "b", path: "", tag: nil, strong: true, important: true)]
+        let t = TreeView(rows, width: 200)
+        func pill() -> PillButton? { t.subviews.compactMap { $0 as? PillButton }.first }
+        let before = pill(), n = t.accessibilityChildren()?.count ?? 0
+        if let before { t.toggle(before) }
+        check(before != nil && pill() === before, "same button")
+        check((t.accessibilityChildren()?.count ?? 0) == n + 1, "the opened row is there")
+    }
+
     test("clean strips control, bidi and zero-width characters") {
         check(clean("hit\nsu\t\u{1b}[31m") == "hitsu[31m", "controls")
         check(clean("a\u{202E}b\u{200B}c\u{FEFF}d\u{2066}e") == "abcde", "bidi and zero-width")

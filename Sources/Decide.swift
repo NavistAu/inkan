@@ -161,9 +161,14 @@ func panelModel(headers: [Header], use: Use?, caller: Caller, status: CallerStat
     let who: [String] = rows.map { words([$0.name, $0.session, $0.place, $0.tag]) }
     let what: [String] = gs.map { g in
         let items: [String] = g.rows.map { words([$0.item, $0.field]) }
-        return items.joined(separator: ", ") + ", in " + g.place
+        return ([items.joined(separator: ", ")] + [g.vault, g.account, g.service].filter { !$0.isEmpty }.map { "in " + $0 }).joined(separator: ", ")
     }
     let verb = use?.verb ?? "read"
-    let spoken = who.joined(separator: ", then ") + ". " + verb + ": " + what.joined(separator: ". ")
+    // The request first: what VoiceOver reads when the window opens.
+    let asker = use?.forName.map { clean($0) } ?? rows.last { $0.strong }?.session ?? caller.name
+    let warnings = flags.map { "Warning: " + ($0.level == .full && $0.word != "everything" ? caller.name + ", " : "") + $0.word + ". " }.joined()
+    let count = gs.reduce(0) { $0 + $1.rows.count }
+    let secrets = everything ? "" : (count == 1 ? "a secret: " : "\(count) secrets: ")
+    let spoken = warnings + asker + " asks to " + verb + " " + secrets + what.joined(separator: "; ") + ". Use Touch ID to allow. Press Escape to deny. Asked through " + who.joined(separator: ", then ") + "."
     return PanelModel(level: level, tree: rows, heading: heading.isEmpty ? nil : heading, groups: gs, everything: everything, spoken: spoken)
 }

@@ -120,10 +120,11 @@ final class Prompt: NSObject {
         if !offscreen, let window {
             window.level = .floating
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            // VoiceOver reads the request because it has the focus; an announcement would be talked over.
+            window.initialFirstResponder = panel?.request
             window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(panel?.request)
             app.activate(ignoringOtherApps: true)
-            NSAccessibility.post(element: window, notification: .announcementRequested,
-                                 userInfo: [.announcement: model.spoken, .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
         shownAt = Date()
 
@@ -162,6 +163,7 @@ final class Prompt: NSObject {
         guard !offscreen else { return }
         if let w = window {
             w.contentView = p
+            w.makeFirstResponder(p.request)
             resize(w, to: p.frame.size)
             return
         }
@@ -169,7 +171,7 @@ final class Prompt: NSObject {
         let sf = screen.visibleFrame
         let w = PromptWindow(contentRect: NSRect(x: sf.midX - p.frame.width / 2, y: sf.midY - p.frame.height / 2 + sf.height / 8, width: p.frame.width, height: p.frame.height),
                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
-        w.title = "Inkan"
+        w.title = "Touch ID request"   // not drawn: what VoiceOver calls the window
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
         for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { w.standardWindowButton(b)?.isHidden = true }

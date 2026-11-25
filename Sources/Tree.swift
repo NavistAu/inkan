@@ -27,7 +27,7 @@ func iconView(app: String?, letter: String = "", symbol: String? = nil, color: N
         }
         v = t
     }
-    v.setAccessibilityElement(false)
+    v.setAccessibilityHidden(true)   // and the letter or symbol inside it
     return v
 }
 
@@ -103,23 +103,32 @@ final class TreeView: FlippedView {
     private var open: Set<Int> = []        // the first row of each opened fold
     private var centres: [CGFloat] = []
     private let mid: CGFloat = 20
+    /// Kept across rebuilds: removing the one VoiceOver is on would lose its place.
+    private var buttons: [Int: PillButton] = [:]
+    private var spokenOrder: [NSView] = []
     var onChange: (() -> Void)?
 
     init(_ rows: [TreeRow], width: CGFloat, allOpen: Bool = false) {
         self.rows = rows
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 0))
         if allOpen { open = Set(rows.indices) }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("What is asking")
         build()
     }
     required init?(coder: NSCoder) { fatalError() }
 
     private func button(_ title: String, tag: Int, label: String, x: CGFloat, y: CGFloat, w: CGFloat) {
-        let b = PillButton(title: title, target: self, action: #selector(toggle(_:)))
+        let b = buttons[tag] ?? PillButton(title: title, target: self, action: #selector(toggle(_:)))
+        buttons[tag] = b
+        spokenOrder.append(b)
+        b.title = title
         b.tag = tag
         b.isBordered = false
         b.frame = NSRect(x: x, y: y, width: w, height: 24)
         b.setAccessibilityLabel(label)
-        addSubview(b)
+        if b.superview == nil { addSubview(b) }
     }
 
     @objc func toggle(_ sender: NSButton) {
@@ -129,7 +138,8 @@ final class TreeView: FlippedView {
     }
 
     private func build() {
-        subviews.forEach { $0.removeFromSuperview() }
+        subviews.forEach { if !($0 is PillButton) { $0.removeFromSuperview() } }
+        spokenOrder = []
         centres = []
         var y: CGFloat = 0, i = 0
         while i < rows.count {
@@ -148,6 +158,7 @@ final class TreeView: FlippedView {
             }
         }
         frame.size.height = y
+        setAccessibilityChildren(spokenOrder)
         needsDisplay = true
     }
 
@@ -180,6 +191,7 @@ final class TreeView: FlippedView {
         for l in labels {
             l.frame = NSRect(x: x, y: ly, width: frame.width - x, height: l.fittingSize.height)
             addSubview(l)
+            spokenOrder.append(l)
             ly += l.frame.height
         }
         return y + rowH

@@ -50,6 +50,19 @@ func wrapped(_ a: NSAttributedString, x: CGFloat, y: CGFloat, width: CGFloat, al
     return f
 }
 
+/// The request as one sentence for VoiceOver. It draws nothing, and takes the window's first focus.
+final class RequestView: FlippedView {
+    init(_ text: String) {
+        super.init(frame: .zero)
+        focusRingType = .none
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityValue(text)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var acceptsFirstResponder: Bool { true }
+}
+
 /// The whole bar is the button, and it only ever denies. Its label sits under the sensor.
 final class DenyBar: NSButton {
     var labelCentre: CGFloat = 0
@@ -96,6 +109,7 @@ final class PanelView: FillView {
     private let auth: NSView
     private let bar = FillView()
     private let side = FillView()
+    let request: RequestView
     private let tree: TreeView
     private let content = FlippedView()
     private var contentHeight: CGFloat = 0
@@ -117,6 +131,7 @@ final class PanelView: FillView {
     init(model: PanelModel, authView: NSView, target: AnyObject?, cancel: Selector?, error: ErrorState? = nil, treeOpen: Bool = false) {
         cancelButton = DenyBar(title: error == nil ? "DENY" : "CLOSE", target: target, action: cancel)
         auth = authView
+        request = RequestView(error.map { "\($0.short). \($0.fix)" } ?? model.spoken)
         tree = TreeView(model.tree, width: sideWidth - 36, allOpen: treeOpen)
         super.init(frame: .zero)
         fill = Palette.panel
@@ -125,8 +140,9 @@ final class PanelView: FillView {
         side.borderWidth = 0
         side.setAccessibilityElement(false)
         addSubview(side)
-        addSubview(tree)
+        addSubview(request)
         addSubview(content)
+        addSubview(tree)
         buildContent(model, error)
 
         cancelButton.isBordered = false
@@ -139,9 +155,7 @@ final class PanelView: FillView {
         addSubview(bar)
         tree.onChange = { [weak self] in self?.place(); self?.onResize?() }
         place()
-        setAccessibilityElement(true)
-        setAccessibilityRole(.group)
-        setAccessibilityLabel(error.map { "\($0.short). \($0.fix)" } ?? model.spoken)
+        setAccessibilityChildren([request, content, tree, cancelButton])
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -152,6 +166,7 @@ final class PanelView: FillView {
         side.frame = NSRect(x: 0, y: 0, width: sideWidth, height: h)
         tree.frame.origin = NSPoint(x: 20, y: (h - tree.frame.height) / 2)
         content.frame = NSRect(x: sideWidth + 24, y: (h - contentHeight) / 2, width: panelWidth - sideWidth - 48, height: contentHeight)
+        request.frame = content.frame
         cancelButton.frame = NSRect(x: 0, y: h, width: panelWidth, height: denyHeight)
         cancelButton.labelCentre = content.frame.minX + auth.frame.midX
         placeBar()
