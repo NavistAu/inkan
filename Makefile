@@ -2,13 +2,17 @@
 #   make         build/Inkan.app, signed ad hoc
 #   make test    the test build (software key, no Touch ID, no Secure Enclave) and its tests
 #   make render  PNGs of every window layout, in build/render/
+#   make fuzz    the seeded fuzzer on the test build: make fuzz FUZZ=60 SEED=7
 ARCH := $(shell uname -m)
 TARGET := $(ARCH)-apple-macos12.0
 FRAMEWORKS := -framework AppKit -framework CryptoKit -framework LocalAuthentication -framework LocalAuthenticationEmbeddedUI -framework Security
 SOURCES := $(wildcard Sources/*.swift)
 APP := build/Inkan.app
 
-.PHONY: all test render clean
+FUZZ ?= 30
+SEED ?=
+
+.PHONY: all test render fuzz clean
 all: $(APP)
 
 $(APP): $(SOURCES) Info.plist
@@ -31,6 +35,9 @@ test: build/inkan-test $(APP)
 
 render: build/inkan-test
 	build/inkan-test render build/render
+
+fuzz: build/inkan-test
+	build/inkan-test fuzz $(FUZZ) $(SEED)
 
 clean:
 	rm -rf build

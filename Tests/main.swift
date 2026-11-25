@@ -2,6 +2,7 @@ import Foundation
 
 let args = CommandLine.arguments
 if args.count > 1 && args[1] == "selftest" { exit(runSelfTests()) }
+if args.count > 1 && args[1] == "fuzz" { exit(runFuzz(seconds: args.count > 2 ? Double(args[2]) ?? 30 : 30, seed: args.count > 3 ? UInt64(args[3]) : nil)) }
 if args.count > 2 && args[1] == "render" { exit(renderAll(to: args[2])) }
 if args.count > 2 && args[1] == "spawn" {   // a caller that is not a shell: runs the rest as its child
     let p = Process()

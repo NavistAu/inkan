@@ -22,6 +22,7 @@ The error is one JSON line on stderr.
 make             # build/Inkan.app, ad hoc signed; callers run Inkan.app/Contents/MacOS/inkan
 make test        # software key, no Touch ID, nothing on screen
 make render      # build/render/*.png: every layout, light and dark
+make fuzz        # seeded fuzzer on the test build: FUZZ=60 SEED=7; a failure prints its seed and input
 scripts/try.sh   # by hand, with Touch ID, on a throwaway key (see the top of the script)
 ```
 
