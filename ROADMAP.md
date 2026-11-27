@@ -38,7 +38,11 @@ VoiceOver is not told when the countdown ends and the sensor starts working.
 - **`inkan run`.** Release a sealed value to one command, or ask before running it. First real test: AWS's
   `credential_process`, in front of aws-vault.
 - **A log of approvals.**
-- **YubiKey**, chosen when a secret is sealed:
+- **One window for many requests.** Requests waiting at once show as one list with a box beside each; one touch
+  approves the ticked ones. A run of writes is then one touch, not a touch each.
+- **The agent's reason.** A request may carry a short message from the agent, shown as its word, apart from what
+  Inkan checked.
+- **YubiKey and other hardware keys**, chosen when a secret is sealed:
   - *either*: Touch ID or the YubiKey. Works with the lid closed, and on a Mac with no Touch ID. As strong as the
     weaker of the two.
   - *instead of* Touch ID.
@@ -46,5 +50,7 @@ VoiceOver is not told when the countdown ends and the sensor starts working.
 
   It has to be a key on the YubiKey that does the opening (PIV key agreement with touch always, or FIDO2
   `hmac-secret`), not a code checked by Inkan. A touch shows that someone is there, not who: it needs the YubiKey's PIN too.
+- **A wireless key.** A key on the desk or the keyring that pairs with its own USB dongle over encrypted radio, as
+  Logitech's receivers do, not Bluetooth. Nothing like it exists that we know of; daihitsu's hardware is a start.
 - **An iPhone app** as another factor, with Face ID. Long term.
 - **Crypto wallets**: Inkan as a factor for signing. Long term.
