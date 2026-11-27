@@ -54,6 +54,7 @@ func registerTests() {
     registerDecideTests()
     registerCallerTests()
     registerReviewTests()
+    registerMenuTests()
     registerPromptTests()
     registerLayoutTests()
     registerHardeningTests()

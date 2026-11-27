@@ -60,6 +60,11 @@ func openCommand() throws {
     try refuse(caller, headers)
     let keys = try KeyStore()
     for b in blobs { _ = try keys.load(b.keyID) }         // a key that is gone is exit 4, before any window
+    let status = assess(caller, seen: Seen.load())
+    let model = panelModel(headers: headers, use: use, caller: caller, status: status)
+    let verb = use?.verb ?? "read"
+    enqueue(entry(model, verb: verb, outcome: "waiting"))
+    defer { unqueue() }
     let lock = try acquirePromptLock(for: caller)
 
     let unseal: (LAContext) throws -> Data = { ctx in
@@ -74,6 +79,27 @@ func openCommand() throws {
         return req.many ? try JSONSerialization.data(withJSONObject: plains.map { $0.base64EncodedString() }) : plains[0]
     }
     let plain: Data
+    do {
+        plain = try shown(model, caller: caller, headers: headers, lock: lock, unseal: unseal)
+    } catch let f as Fail {
+        let outcome: String
+        switch f {
+        case .cancelled: outcome = "denied"
+        case .timeout: outcome = "timed out"
+        default: outcome = "failed"
+        }
+        appendLog(entry(model, verb: verb, outcome: outcome))
+        throw f
+    }
+    guard stillThere(caller) else { throw Fail.cancelled }   // it must still be there to read the answer
+    try recordSeen(caller)                                   // only now: after an unseal that worked
+    appendLog(entry(model, verb: verb, outcome: "approved"))
+    out(plain)
+}
+
+/// The window, and on approval the plaintext.
+private func shown(_ model: PanelModel, caller: Caller, headers: [Header], lock: Int32, unseal: @escaping (LAContext) throws -> Data) throws -> Data {
+    let plain: Data
     #if TEST
     // No window, no Touch ID: the test build's own switch, compiled out of the release binary.
     switch ProcessInfo.processInfo.environment["INKAN_TEST_UI"] {
@@ -83,11 +109,7 @@ func openCommand() throws {
     }
     #else
     guard windowServerAvailable() else { throw Fail.unavailable("no window server: this is an SSH session or the screen is locked") }
-    let status = assess(caller, seen: Seen.load())
-    let model = panelModel(headers: headers, use: use, caller: caller, status: status)
     plain = try Prompt(model: model, sealedBy: headers[0].sealedBy, caller: caller, authenticate: Prompt.realAuthenticate, unseal: unseal, soon: justApproved(lock)).run().get()
     #endif
-    guard stillThere(caller) else { throw Fail.cancelled }   // it must still be there to read the answer
-    try recordSeen(caller)                                   // only now: after an unseal that worked
-    out(plain)
+    return plain
 }

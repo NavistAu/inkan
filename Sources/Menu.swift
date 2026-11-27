@@ -1,0 +1,97 @@
+import AppKit
+
+// `inkan menu`: Inkan in the menu bar, started at login. It shows what is waiting, what services
+// say, and what was asked lately. It approves nothing and opens nothing: only a window and a
+// finger do that.
+
+/// The menu's lines, as data: tested without a menu bar.
+func menuLines(waiting: [LogEntry], services: [Service], recent: [LogEntry], now: Date = Date()) -> [String?] {
+    func when(_ iso: String) -> String {
+        guard let d = ISO8601DateFormatter().date(from: iso) else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = Calendar.current.isDate(d, inSameDayAs: now) ? "HH:mm" : "d MMM HH:mm"
+        return f.string(from: d)
+    }
+    func what(_ e: LogEntry) -> String {
+        guard let first = e.what.first else { return "everything" }
+        return e.what.count == 1 ? first : "\(first) and \(e.what.count - 1) more"
+    }
+    var lines: [String?] = ["Waiting"]
+    lines += waiting.isEmpty ? ["  Nothing"] : waiting.map { "  \($0.who) asks to \($0.verb) \(what($0))" }
+    if !services.isEmpty {
+        lines += [nil, "Services"]   // the menu adds each service, and its action, beneath
+    }
+    lines += [nil, "Recent"]
+    lines += recent.isEmpty ? ["  Nothing yet"] : recent.map { "  \(when($0.time))  \($0.who) · \($0.verb) \(what($0)) · \($0.outcome)" }
+    return lines
+}
+
+final class MenuController: NSObject, NSMenuDelegate {
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    let menu = NSMenu()
+
+    override init() {
+        super.init()
+        item.button?.image = NSImage(systemSymbolName: "touchid", accessibilityDescription: "Inkan")
+        menu.delegate = self
+        menu.autoenablesItems = false
+        item.menu = menu
+        refreshIcon()
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refreshIcon() }
+    }
+
+    /// The icon turns orange while something waits.
+    func refreshIcon() {
+        let busy = !waiting().isEmpty
+        item.button?.setAccessibilityLabel(busy ? "Inkan: a request is waiting" : "Inkan")
+        item.button?.contentTintColor = busy ? .systemOrange : nil
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        for line in menuLines(waiting: waiting(), services: services(), recent: readLog(last: 10)) {
+            guard let line else { menu.addItem(.separator()); continue }
+            let i = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            i.isEnabled = line.hasPrefix("  ")   // headings are greyed; entries read normally
+            if !line.hasPrefix("  ") { i.attributedTitle = NSAttributedString(string: line, attributes: [.font: NSFont.menuFont(ofSize: 0).withWeight(.semibold)]) }
+            menu.addItem(i)
+            if line == "Services" {
+                for s in services() {
+                    let row = NSMenuItem(title: "  \(s.name): \(s.status)", action: nil, keyEquivalent: "")
+                    menu.addItem(row)
+                    if let a = s.action {
+                        let act = NSMenuItem(title: "  \(a.prefix(1).uppercased() + a.dropFirst()) \(s.name)…", action: #selector(act(_:)), keyEquivalent: "")
+                        act.target = self
+                        act.representedObject = [s.socket, a]
+                        menu.addItem(act)
+                    }
+                }
+            }
+        }
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "Quit Inkan's menu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.isEnabled = true
+        menu.addItem(quit)
+    }
+}
+
+extension MenuController {
+    /// A click: the person asked. The service may now show a dialog of its own (1Password's).
+    @objc func act(_ sender: NSMenuItem) {
+        guard let v = sender.representedObject as? [String], v.count == 2 else { return }
+        DispatchQueue.global().async { _ = serviceAsk(v[0], v[1], timeout: 120) }
+    }
+}
+
+private extension NSFont {
+    func withWeight(_ w: NSFont.Weight) -> NSFont { .systemFont(ofSize: pointSize, weight: w) }
+}
+
+func menuCommand() -> Never {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let controller = MenuController()
+    withExtendedLifetime(controller) { app.run() }
+    exit(0)
+}

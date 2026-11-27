@@ -50,6 +50,15 @@ prompt of its own. It still needs your finger.
 `~/Library/Application Support/inkan/` (`INKAN_DIR` moves it): `keys/<id>.key` (the key's
 handle, useless off this Mac), `keys/default`, `seen.json` (callers that have had a secret
 released) and `lock`. The app is an accessory app (`LSUIElement`): no Dock icon.
+Also `log.jsonl` (each request a window showed, and its outcome: names only, never a value; the last 500 kept),
+`queue/` (requests waiting for their window) and `providers/` (sockets of services that use Inkan).
+
+## The menu
+
+`inkan menu`, started at login (`contrib/au.com.navist.inkan.menu.plist`), puts Inkan in the menu bar: what
+is waiting (the icon turns orange), what each service says of itself, and the last requests. It approves
+nothing. A service lists itself with a socket in `providers/` that answers `{"req":{"op":"status"}}` with one
+line, `{"out":"<a few words>"}`.
 
 ## The window
 
