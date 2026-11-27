@@ -10,6 +10,18 @@ Handled in code, never tried on hardware:
 - **VoiceOver on an error.** The error shows for 4 seconds; it may close before it has been read out.
 - **A Mac with no Touch ID.** Nothing can be approved. There is no password fallback, by choice.
 
+- **An agent run with its own settings folder is not picked out.** The agent is found only through
+  `~/.claude/sessions/<pid>.json`, which such a session does not write, and only for Claude Code. Fix: find the
+  agent by its signature, then add the session name where a session file exists. Codex and agy come for free:
+
+  | Harness | Identifier | Team |
+  |---|---|---|
+  | Claude Code | `com.anthropic.claude-code` | Q6L2SF6YDW |
+  | Codex | `codex` | 2DC432GLL2 |
+  | agy | `cli` | EQHXZ8M8AV |
+
+  A new harness needs only its row.
+
 Known, and not stopped:
 
 - **Two accounts with a vault of the same name** look the same unless one request names both.
