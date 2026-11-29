@@ -5,14 +5,14 @@ import AppKit
 // no fainter tier. Increase Contrast swaps in pure black or white text.
 
 struct Scheme {
-    var panel, box, raised, text, secondary, accent, field, amber, red: UInt32
+    var panel, box, raised, text, secondary, accent, field, amber, red, ink: UInt32
 }
 
 enum Palette {
-    static let dark = Scheme(panel: 0x1C1C1E, box: 0x2A2D34, raised: 0x3A404B, text: 0xF5F5F7, secondary: 0xC7C7CC, accent: 0x8FD3FF, field: 0xCFE8FF, amber: 0xFFD479, red: 0xFFB3AB)
-    static let light = Scheme(panel: 0xFFFFFF, box: 0xF2F2F4, raised: 0xE3E7EE, text: 0x1D1D1F, secondary: 0x48484D, accent: 0x0B4A75, field: 0x0B3F66, amber: 0x6B4300, red: 0x8C1D18)
-    static let darkContrast = Scheme(panel: 0x000000, box: 0x1C1C1E, raised: 0x3A404B, text: 0xFFFFFF, secondary: 0xFFFFFF, accent: 0xFFFFFF, field: 0xFFFFFF, amber: 0xFFD479, red: 0xFFB3AB)
-    static let lightContrast = Scheme(panel: 0xFFFFFF, box: 0xFFFFFF, raised: 0xE3E7EE, text: 0x000000, secondary: 0x000000, accent: 0x000000, field: 0x000000, amber: 0x6B4300, red: 0x8C1D18)
+    static let dark = Scheme(panel: 0x1C1C1E, box: 0x2A2D34, raised: 0x3A404B, text: 0xF5F5F7, secondary: 0xC7C7CC, accent: 0x8FD3FF, field: 0xCFE8FF, amber: 0xFFD479, red: 0xFFB3AB, ink: 0xE8CCFF)
+    static let light = Scheme(panel: 0xFFFFFF, box: 0xF2F2F4, raised: 0xE3E7EE, text: 0x1D1D1F, secondary: 0x48484D, accent: 0x0B4A75, field: 0x0B3F66, amber: 0x6B4300, red: 0x8C1D18, ink: 0x5A1E8C)
+    static let darkContrast = Scheme(panel: 0x000000, box: 0x1C1C1E, raised: 0x3A404B, text: 0xFFFFFF, secondary: 0xFFFFFF, accent: 0xFFFFFF, field: 0xFFFFFF, amber: 0xFFD479, red: 0xFFB3AB, ink: 0xE8CCFF)
+    static let lightContrast = Scheme(panel: 0xFFFFFF, box: 0xFFFFFF, raised: 0xE3E7EE, text: 0x000000, secondary: 0x000000, accent: 0x000000, field: 0x000000, amber: 0x6B4300, red: 0x8C1D18, ink: 0x4A1475)
 
     /// The render command sets this; in the app it follows the system setting.
     static var increaseContrastOverride: Bool?
@@ -38,7 +38,11 @@ enum Palette {
 
     static let panel = role(\.panel), box = role(\.box), raised = role(\.raised), field = role(\.field), text = role(\.text), secondary = role(\.secondary)
     static let accent = role(\.accent), amber = role(\.amber), red = role(\.red)
+    /// A write: the words that say what changes, and the outline round it.
+    static let ink = role(\.ink)
     static let deny = ns(0xA3122B), denyPressed = ns(0x7D0D20)
+    /// Behind white: the WRITE tag and a written item's tile; lifted in dark, so it does not sink into the slate.
+    static let inkFill = NSColor(name: nil) { a in ns(a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 0x6B2FB0 : 0x5B2391) }
     /// Outlines: a fine neutral line, solid text colour with Increase Contrast.
     static let line = NSColor(name: nil) { a in
         let d = a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -59,14 +63,17 @@ enum Palette {
     static func contrastPairs() -> [(String, Double)] {
         var out: [(String, Double)] = []
         for (name, s) in [("dark", dark), ("light", light), ("dark+contrast", darkContrast), ("light+contrast", lightContrast)] {
-            for (role, fg) in [("text", s.text), ("secondary", s.secondary), ("accent", s.accent), ("amber", s.amber), ("red", s.red)] {
+            for (role, fg) in [("text", s.text), ("secondary", s.secondary), ("accent", s.accent), ("amber", s.amber), ("red", s.red), ("ink", s.ink)] {
                 out.append(("\(name) \(role) on panel", ratio(fg, s.panel)))
                 out.append(("\(name) \(role) on box", ratio(fg, s.box)))
             }
             out.append(("\(name) text on raised", ratio(s.text, s.raised)))
             out.append(("\(name) field on raised", ratio(s.field, s.raised)))
+            out.append(("\(name) ink on raised", ratio(s.ink, s.raised)))
         }
         out.append(("white on deny", ratio(0xFFFFFF, 0xA3122B)))
+        out.append(("white on ink", ratio(0xFFFFFF, 0x5B2391)))
+        out.append(("white on dark ink", ratio(0xFFFFFF, 0x6B2FB0)))
         return out
     }
 }

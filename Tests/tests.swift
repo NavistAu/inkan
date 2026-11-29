@@ -539,7 +539,24 @@ func outcomeName(_ r: Result<Data, Fail>) -> String {
 func registerPromptTests() {
     test("contrast: every text colour is at least 7:1 on its panel and box") {
         for (name, ratio) in Palette.contrastPairs() { check(ratio >= 7.0, "\(name) is \(ratio):1") }
-        check(Palette.contrastPairs().count == 49, "all pairs covered")
+        check(Palette.contrastPairs().count == 63, "all pairs covered")
+    }
+    test("the verb: the model carries it; a write is marked in ink and pencil, at a read's size, and a read is not") {
+        func model(_ verb: String?) -> PanelModel {
+            var u = use([item(1)])
+            if let verb { u.verb = verb }
+            return panelModel(headers: [theHeader], use: verb == nil ? nil : u, caller: fakeCaller(), status: known)
+        }
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        for verb in verbs { check(model(verb).verb == verb, "carries \(verb)") }
+        check(model(nil).verb == "read" && !model(nil).writes, "no stated use is not a write")
+        check(model("write").writes && !model("read").writes && !model("sign").writes, "only write writes")
+        check(model("write").spoken.contains("asks to write"), "said aloud")
+        let read = PanelView(model: model("read"), authView: NSView(), target: nil, cancel: nil)
+        check(!all(read).contains { ($0 as? FillView)?.border == Palette.ink || ($0 as? FillView)?.fill == Palette.inkFill }, "nor ink")
+        let write = PanelView(model: model("write"), authView: NSView(), target: nil, cancel: nil)
+        check(write.frame.height == read.frame.height, "a write is the size of a read")
+        check(all(write).contains { ($0 as? FillView)?.border == Palette.ink }, "its items are outlined in ink")
     }
     test("a countdown stands in for the sensor until it works, and not on an error") {
         let sc = scenarios()[0]

@@ -19,8 +19,8 @@ private func caller(path: String = "/Users/me/.local/bin/ffsop", chain: [(String
            }, verified: true)
 }
 
-private func use(_ items: [Item], everything: Bool = false, forName: String? = "hitsu", command: [String] = []) -> Use {
-    Use(verb: "read", service: "1Password", items: items, everything: everything, forName: forName, command: command)
+private func use(_ items: [Item], everything: Bool = false, forName: String? = "hitsu", command: [String] = [], verb: String = "read") -> Use {
+    Use(verb: verb, service: "1Password", items: items, everything: everything, forName: forName, command: command)
 }
 
 private func i(_ account: String, _ vault: String, _ item: String, _ field: String) -> Item { Item(account: account, vault: vault, item: item, field: field) }
@@ -85,6 +85,15 @@ func scenarios() -> [Scenario] {
         s("19-error-key-invalid", one, caller(), known, error: errorState(.keyInvalid("x"), sealedBy: "ffsop")),
         s("20-narrow-increase-contrast", one, caller(), known, contrast: true),
         s("21-full-increase-contrast", one, caller(), .new, contrast: true),
+        // Writes, as ffsop sends them: a put names the field, the rest say what they do; a move names both vaults.
+        s("25-write-put", use([i(my, "Private", "hitsu-test", "password")], forName: "ffsop", verb: "write"), caller(), known),
+        s("26-write-delete", use([i(my, "Private", "hitsu-test", "delete the item")], forName: "ffsop", verb: "write"), caller(), known),
+        s("27-write-rename", use([i(my, "Private", "hitsu-test", "rename to hitsu-prod")], forName: "ffsop", verb: "write"), caller(), known),
+        s("28-write-move", use([i(my, "Infra", "hitsu-test", "move to Private"), i(my, "Private", "hitsu-test", "move to Private")], forName: "ffsop", verb: "write"), caller(), known),
+        s("29-write-put-new-program", use([i(my, "Private", "hitsu-test", "password")], forName: "ffsop", verb: "write"), caller(), .new),
+        s("30-write-seven", use(seven.items, forName: "ffsop", verb: "write"), agent, known),
+        s("31-write-increase-contrast", use([i(my, "Private", "hitsu-test", "password")], forName: "ffsop", verb: "write"), caller(), known, contrast: true),
+        s("32-sign", use([i(my, "Infra", "release-key", "")], forName: "cosign", verb: "sign"), caller(), known),
     ]
 }
 

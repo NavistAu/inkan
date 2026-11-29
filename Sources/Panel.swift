@@ -220,15 +220,18 @@ final class PanelView: FillView {
         func vaultLine(_ g: Group, _ size: CGFloat, _ indent: CGFloat, _ y: CGFloat, in v: NSView, _ width: CGFloat) -> CGFloat {
             line(VaultIcon((try? dataDir()).flatMap { vaultPicture(g.service, g.vault, in: $0) }, size: size), g.vault, nil, indent: indent, y: y, in: v, width: width)
         }
+        // A written item: a pencil on ink, and what changes in ink.
         func itemIcon(_ size: CGFloat) -> NSView {
-            iconView(app: nil, symbol: model.everything ? "asterisk" : "key.fill", color: model.everything ? Palette.deny : Palette.ns(0x12151B), size: size)
+            iconView(app: nil, symbol: model.everything ? "asterisk" : model.writes ? "pencil" : "key.fill",
+                     color: model.everything ? Palette.deny : model.writes ? Palette.inkFill : Palette.ns(0x12151B), size: size)
         }
+        let fieldColour = model.writes ? Palette.ink : Palette.field
         // The raised box is what one touch releases: the item, or all of them.
         let box = FillView()
         box.fill = Palette.raised
         box.radius = 12
-        box.border = model.everything ? Palette.red : nil
-        box.borderWidth = model.everything ? 2 : 1
+        box.border = model.everything ? Palette.red : model.writes ? Palette.ink : nil
+        box.borderWidth = model.everything || model.writes ? 2 : 1
         box.setAccessibilityElement(false)
         let sensor = error == nil ? glyph.width + 14 : 0
         var h: CGFloat = 0
@@ -237,7 +240,7 @@ final class PanelView: FillView {
             if !g.vault.isEmpty { y = vaultLine(g, 40, g.service.isEmpty ? 0 : 1, y, in: content, w) }
             let s: CGFloat = 58, x: CGFloat = 16 + (g.vault.isEmpty ? 30 : 60), tx = x + s + 14, tw = w - tx - 14 - sensor
             var parts = [wrapped(attr(r.item, ui(24, .bold), Palette.text), x: tx, y: 0, width: tw)]
-            if !r.field.isEmpty { parts.append(wrapped(attr(r.field, ui(18), Palette.field), x: tx, y: 0, width: tw, limit: 120)) }
+            if !r.field.isEmpty { parts.append(wrapped(attr(r.field, ui(18), fieldColour), x: tx, y: 0, width: tw, limit: 120)) }
             let th = parts.reduce(0) { $0 + $1.frame.height }
             h = max(100, th + 28)
             let icon = itemIcon(s)
@@ -268,7 +271,7 @@ final class PanelView: FillView {
                 for r in g.rows {
                     let s: CGFloat = 28, x: CGFloat = g.vault.isEmpty ? 16 : 62, tx = x + s + 12
                     let a = attr(r.item, ui(18, .bold), Palette.text)
-                    if !r.field.isEmpty { a.append(attr("  " + r.field, ui(16), Palette.field)) }
+                    if !r.field.isEmpty { a.append(attr("  " + r.field, ui(16), fieldColour)) }
                     let t = wrapped(a, x: tx, y: 0, width: lw - tx, limit: scrolls ? .greatestFiniteMagnitude : maxTextHeight)
                     let rh = max(40, t.frame.height + 10)
                     let icon = itemIcon(s)

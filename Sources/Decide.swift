@@ -40,7 +40,9 @@ struct PanelModel {
     var heading: String?      // "7 secrets", when there are many
     var groups: [Group]       // one row "Everything" when the use is everything or not stated
     var everything: Bool
+    var verb: String          // one of `verbs`; anything but "read" is said over the items, and "write" most
     var spoken: String
+    var writes: Bool { verb == "write" }
 }
 
 let broadThreshold = 5
@@ -165,12 +167,12 @@ func panelModel(headers: [Header], use: Use?, caller: Caller, status: CallerStat
         let items: [String] = g.rows.map { words([$0.item, $0.field]) }
         return ([items.joined(separator: ", ")] + [g.vault, g.account, g.service].filter { !$0.isEmpty }.map { "in " + $0 }).joined(separator: ", ")
     }
-    let verb = use?.verb ?? "read"
+    let verb = use.map { verbs.contains($0.verb) ? $0.verb : "write" } ?? "read"   // a verb not known is treated as the strongest
     // The request first: what VoiceOver reads when the window opens.
     let asker = use?.forName.map { clean($0) } ?? rows.last { $0.strong }?.session ?? caller.name
     let warnings = flags.map { "Warning: " + ($0.level == .full && $0.word != "everything" ? caller.name + ", " : "") + $0.word + ". " }.joined()
     let count = gs.reduce(0) { $0 + $1.rows.count }
     let secrets = everything ? "" : (count == 1 ? "a secret: " : "\(count) secrets: ")
     let spoken = warnings + asker + " asks to " + verb + " " + secrets + what.joined(separator: "; ") + ". Use Touch ID to allow. Press Escape to deny. Asked through " + who.joined(separator: ", then ") + "."
-    return PanelModel(level: level, tree: rows, heading: heading.isEmpty ? nil : heading, groups: gs, everything: everything, spoken: spoken)
+    return PanelModel(level: level, tree: rows, heading: heading.isEmpty ? nil : heading, groups: gs, everything: everything, verb: verb, spoken: spoken)
 }
