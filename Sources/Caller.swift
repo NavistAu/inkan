@@ -190,13 +190,22 @@ func scriptName(_ pid: pid_t) -> String? {
     return FileManager.default.fileExists(atPath: path) ? clean((path as NSString).lastPathComponent) : nil
 }
 
-/// True if the process is Claude Code as Anthropic signed it.
-func isClaude(pid: pid_t) -> Bool {
-    var code: SecCode?, req: SecRequirement?
-    let text = "anchor apple generic and identifier \"com.anthropic.claude-code\" and certificate leaf[subject.OU] = Q6L2SF6YDW"
-    return SecRequirementCreateWithString(text as CFString, [], &req) == errSecSuccess
-        && SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess
-        && code.map { SecCodeCheckValidity($0, [], req) == errSecSuccess } == true
+/// Agent harnesses, known by how their makers sign them. A new harness needs only its row.
+let harnesses: [(name: String, identifier: String, team: String)] = [
+    ("claude", "com.anthropic.claude-code", "Q6L2SF6YDW"),
+    ("codex", "codex", "2DC432GLL2"),
+    ("agy", "cli", "EQHXZ8M8AV"),
+]
+
+/// The harness a process is, as its maker signed it; nil for anything else.
+func harness(pid: pid_t) -> String? {
+    var code: SecCode?
+    guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess, let code else { return nil }
+    return harnesses.first { h in
+        var req: SecRequirement?
+        let text = "anchor apple generic and identifier \"\(h.identifier)\" and certificate leaf[subject.OU] = \(h.team)"
+        return SecRequirementCreateWithString(text as CFString, [], &req) == errSecSuccess && SecCodeCheckValidity(code, [], req) == errSecSuccess
+    }?.name
 }
 
 /// The process chain from pid upwards, outermost first. A shell shows its script, or the
@@ -209,8 +218,12 @@ func chain(from pid: pid_t) -> [ChainLink] {
         if let path = procPath(p) {
             let name = (path as NSString).lastPathComponent
             var link = ChainLink(name: clean(name), path: path, interpreter: runsScripts(path))
-            if let agent = agentSession(pid: p, start: info.start), isClaude(pid: p) {   // its executable is named by version
-                link = ChainLink(name: "claude", path: path, interpreter: false, session: agent.name, place: agent.place)
+            if let h = harness(pid: p) {   // an agent, by its signature: Claude Code's executable is named by version
+                // Claude Code's session file names the session; without one (another harness, or a settings folder of
+                // its own) the agent is still an agent, named by its harness and the folder it works in.
+                let agent = h == "claude" ? agentSession(pid: p, start: info.start) : nil
+                link = ChainLink(name: h, path: path, interpreter: false, session: agent?.name ?? h,
+                                 place: agent?.place ?? folder(p).map { clean(displayPath($0)) })
             } else if link.interpreter {
                 link.script = scriptName(p)
                 if link.script == nil, shells.contains(name) { link.place = folder(p).map { clean(displayPath($0)) } }

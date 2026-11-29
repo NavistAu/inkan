@@ -72,6 +72,13 @@ func registerReviewTests() {
     test("review: a name the caller gives for another program says so") {
         check(tree(fakeCaller(), flag: nil, forName: "hitsu").last?.place == "claimed", "claimed")
         check(tree(fakeCaller(), flag: nil, forName: "ffsop").last?.place == nil, "the caller itself")
-        check(!isClaude(pid: getpid()), "this is not Claude Code")
+    }
+    test("an agent is known by its maker's signature, for any harness") {
+        check(harness(pid: getpid()) == nil, "this test is no harness")
+        check(Set(harnesses.map(\.name)) == ["claude", "codex", "agy"], "the three harnesses")
+        // Whichever harness runs these tests, if any, is found among the ancestors by signature alone.
+        var p = getppid(), found: String? = nil
+        while p > 1, found == nil, let i = procInfo(p) { found = harness(pid: p); p = i.ppid }
+        if let found { check(chain(from: getpid()).contains { $0.name == found && $0.session != nil }, "the chain names \(found) as an agent") }
     }
 }
