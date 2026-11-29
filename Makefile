@@ -4,6 +4,7 @@
 #   make render  PNGs of every window layout, in build/render/
 #   make fuzz    the seeded fuzzer on the test build: make fuzz FUZZ=60 SEED=7
 #   make mutate  mutation tester: breaks a copy of the decision code one way at a time, lists what the tests miss
+#   make icon    redraws Resources/Inkan.icns from scripts/icon.py (needs uv); the .icns is committed
 ARCH := $(shell uname -m)
 TARGET := $(ARCH)-apple-macos12.0
 FRAMEWORKS := -framework AppKit -framework CryptoKit -framework LocalAuthentication -framework LocalAuthenticationEmbeddedUI -framework Security
@@ -13,13 +14,14 @@ APP := build/Inkan.app
 FUZZ ?= 30
 SEED ?=
 
-.PHONY: all test render fuzz mutate clean
+.PHONY: all test render fuzz mutate icon clean
 all: $(APP)
 
-$(APP): $(SOURCES) Info.plist
-	mkdir -p $(APP)/Contents/MacOS
+$(APP): $(SOURCES) Info.plist Resources/Inkan.icns
+	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	swiftc -O -target $(TARGET) -module-name inkan $(FRAMEWORKS) -o $(APP)/Contents/MacOS/inkan $(SOURCES)
 	cp Info.plist $(APP)/Contents/Info.plist
+	cp Resources/Inkan.icns $(APP)/Contents/Resources/Inkan.icns
 	codesign --force --options runtime --sign - $(APP)
 
 # The test build swaps main.swift for Tests/, and compiles in the software key.
@@ -40,6 +42,9 @@ render: build/inkan-test
 
 fuzz: build/inkan-test
 	build/inkan-test fuzz $(FUZZ) $(SEED)
+
+icon:
+	scripts/icon.py --preview
 
 mutate:
 	python3 -I scripts/mutate.py $(MUTATE)
