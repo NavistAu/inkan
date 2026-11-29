@@ -31,7 +31,7 @@ enum Fail: Error {
         case .internal(let m), .badBlob(let m), .badRequest(let m), .unavailable(let m), .keyInvalid(let m): return m
         case .wrongCaller(let by): return "sealed for the build of \(by) that sealed it, and the caller is not that"
         case .cancelled: return "not approved"
-        case .timeout: return "no approval within 60 s"
+        case .timeout: return "no approval in time"
         }
     }
 }

@@ -199,8 +199,8 @@ func registerHardeningTests() {
         }
         check(accounts("a", "b") == ["a", "b"] && accounts("a", "a") == ["", ""], "\(accounts("a", "b")) \(accounts("a", "a"))")
     }
-    test("the design's times: 60 s to approve, 1.5 s before the sensor on Full, 10 s of countdown, 4 s of error") {
-        check(promptTimeout == 60 && armDelay == 1.5 && countdownSeconds == 10, "constants")
+    test("the design's times: no limit to approve, 1.5 s before the sensor on Full, 10 s of countdown, 4 s of error") {
+        check(promptTimeout == .infinity && armDelay == 1.5 && countdownSeconds == 10, "constants")
         check(offscreenPrompt(auth: { _, _ in }).errorDwell == 4, "error dwell")
         let t0 = Date(), p = offscreenPrompt(auth: { _, _ in })
         p.timeout = 2

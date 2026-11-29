@@ -93,8 +93,8 @@ caller are checked. An unapproved caller can lie about its items.
 | Pending | as above; Touch ID live (after the delay on Full) | - |
 | Mismatch | glyph shakes (system), "Try again", 3 tries then biometry lockout | stays pending, or `unavailable` |
 | Approved | glyph ticks, panel fades in 150 ms (none with Reduce Motion) | plaintext, exit 0 |
-| Cancelled | closes at once: Cancel, Esc, Cmd-., caller gone, SIGINT/SIGTERM | exit 3 |
-| Timed out | closes after 60 s pending; a thin countdown shows for the last 10 s | exit 3 |
+| Cancelled | closes at once: Cancel, Esc, Cmd-., caller gone, SIGINT/SIGTERM, a touch while another program's window covers it | exit 3 |
+| Waiting | no time limit: people are busy and get to it when they can. It comes to the front without taking the keyboard (it does with VoiceOver on, which reads it from the focus); clicking elsewhere or an overlay passing over it (a screenshot tool) ends nothing | - |
 | Error | stays 4 s or until dismissed, with the cause and the fix ("Fingerprints changed since this key was made. Run `ffsop signin`.") | exit 1 or 4 |
 
 ### Mockups
@@ -144,9 +144,8 @@ caller that types the moment it has the secret does not race the window.
 --pid` waits up to 30 s for its target to be frontmost, so an activating
 prompt delays typing and cannot redirect it. A prompt raised by an unrelated
 request while hitsu is typing activates the helper, and hitsu's guard
-stops the typing. Both fail safe. The 60 s prompt
-timeout is longer than hitsu's 30 s wait: a slow approval makes hitsu give
-up, by its own rule.
+stops the typing. Both fail safe. The prompt takes the keyboard only with
+VoiceOver on, so an ordinary prompt does not interrupt hitsu's typing at all.
 
 ## 4. Architecture
 
@@ -159,7 +158,7 @@ no daemon, socket or state to secure. `open -a` is not used: it reparents the
 helper under launchd and loses both stdio and the chain.
 
 Prompts are serialised with a lock file, as shuhi serialises its own: a second
-request waits unseen, and its 60 s starts when it is shown.
+request waits unseen, for as long as the one before it is shown.
 
 **Later: agent mode** (phase 3), for session approvals. A LaunchAgent, a Unix
 socket in the helper's 0700 directory, peer identified by `LOCAL_PEERTOKEN`.

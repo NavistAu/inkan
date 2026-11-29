@@ -8,7 +8,7 @@ import LocalAuthenticationEmbeddedUI
 // ECDH with the approved context. Nothing in the window approves by click or key:
 // only the sensor. Deny, Esc and Cmd-. cancel.
 
-let promptTimeout: TimeInterval = 60
+let promptTimeout: TimeInterval = .infinity   // a request waits for the person; only Deny, the sensor or its caller going ends it
 let armDelay: TimeInterval = 1.5     // Full, or straight after another approval: a finger already on the sensor must not approve it
 let narrowDelay: TimeInterval = 0.6
 let countdownSeconds: TimeInterval = 10
@@ -131,11 +131,16 @@ final class Prompt: NSObject {
         if !offscreen, let window {
             window.level = .screenSaver   // over anything an ordinary program floats
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            // VoiceOver reads the request because it has the focus; an announcement would be talked over.
+            // It comes to the front without the keyboard: whoever is typing elsewhere goes on typing there. With
+            // VoiceOver on it takes the focus, so that VoiceOver reads the request; an announcement would be talked over.
             window.initialFirstResponder = panel?.request
-            window.makeKeyAndOrderFront(nil)
-            window.makeFirstResponder(panel?.request)
-            app.activate(ignoringOtherApps: true)
+            if NSWorkspace.shared.isVoiceOverEnabled {
+                window.makeKeyAndOrderFront(nil)
+                window.makeFirstResponder(panel?.request)
+                app.activate(ignoringOtherApps: true)
+            } else {
+                window.orderFrontRegardless()
+            }
         }
         shownAt = Date()
         clearSince = shownAt
@@ -243,7 +248,8 @@ final class Prompt: NSObject {
             clearSince = now
             window?.orderFrontRegardless()
         }
-        if started, covered() { return finish(.failure(.cancelled)) }
+        // Once the sensor works, a window over ours (a screenshot tool's overlay) does not deny by being there:
+        // a touch made while covered does, checked when Touch ID answers (startAuth).
         let clear = now.timeIntervalSince(clearSince)
         if !started && clear >= delay {
             started = true
