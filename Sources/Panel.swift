@@ -125,18 +125,18 @@ final class ReasonBar: FillView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// The bar's tail, as a speech bubble's: hung from the bar's bottom edge where the side meets the items, in the
-/// bar's colour, pointing down and towards the side, at the one who says it.
+/// The bar's tail, as a speech bubble's: a right triangle hung from the bar's bottom edge, its upright edge on the
+/// line between the side and the items, its long edge leaning into the side, at the one who says it.
 final class SpeechTail: FlippedView {
-    static let lean: CGFloat = 10   // how far the point leans into the side, past the border
+    static let size = NSSize(width: 18, height: 20)   // whole points: the upright edge falls on a pixel at 1x and 2x
     var fill: NSColor = Palette.reason { didSet { needsDisplay = true } }
     override init(frame: NSRect) { super.init(frame: frame); setAccessibilityElement(false) }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirty: NSRect) {
         let p = NSBezierPath()
-        p.move(to: NSPoint(x: Self.lean, y: 0))          // on the border
+        p.move(to: NSPoint(x: 0, y: 0))
         p.line(to: NSPoint(x: bounds.maxX, y: 0))
-        p.line(to: NSPoint(x: 0, y: bounds.maxY))
+        p.line(to: NSPoint(x: bounds.maxX, y: bounds.maxY))   // the upright edge, on the divider
         p.close()
         fill.setFill()
         p.fill()
@@ -158,7 +158,7 @@ final class PanelView: FillView {
     private let content = FlippedView()
     private var contentHeight: CGFloat = 0
     private let reasonBar: ReasonBar?
-    private let tail = SpeechTail(frame: NSRect(x: 0, y: 0, width: SpeechTail.lean + 22, height: 20))
+    private let tail = SpeechTail(frame: NSRect(origin: .zero, size: SpeechTail.size))
     /// From the content's top to the top of what shows in it: a line's icon sits inside its row.
     private var inkTop: CGFloat = 0
     /// Called when the tree opened or closed and the panel has a new height.
@@ -181,7 +181,7 @@ final class PanelView: FillView {
         auth = authView
         request = RequestView(error.map { "\($0.short). \($0.fix)" } ?? model.spoken)
         tree = TreeView(model.tree, width: sideWidth - 36, allOpen: treeOpen, speaker: model.reason == nil ? nil : model.speaker)
-        let speech = Palette.speech(tree.speakerColour)
+        let speech = Palette.speech(tree.speakerColours)
         reasonBar = model.reason.map { ReasonBar($0, colour: speech.fill, text: speech.text) }
         tail.fill = speech.fill
         super.init(frame: .zero)
@@ -224,7 +224,7 @@ final class PanelView: FillView {
         cancelButton.frame = NSRect(x: 0, y: top + h, width: panelWidth, height: denyHeight)
         cancelButton.labelCentre = content.frame.minX + auth.frame.midX
         tail.isHidden = reasonBar == nil
-        tail.frame.origin = NSPoint(x: sideWidth - SpeechTail.lean, y: top)
+        tail.frame.origin = NSPoint(x: sideWidth - SpeechTail.size.width, y: top)
         placeBar()
     }
 

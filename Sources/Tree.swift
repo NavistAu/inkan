@@ -91,8 +91,9 @@ func installedApp(_ name: String) -> String? {
     return FileManager.default.fileExists(atPath: p) ? p : nil
 }
 
-/// An icon's main colour: its most common saturated hue, averaged within that hue. nil for a grey icon.
-func dominantColour(_ image: NSImage) -> NSColor? {
+/// An icon's own colours: its main colour (its most common saturated hue, averaged within that hue), and the
+/// colour of the mark on it (its unsaturated pixels: white if they are light, near-black if dark). nil for a grey icon.
+func iconColours(_ image: NSImage) -> (fill: NSColor, mark: NSColor)? {
     let n = 32
     guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                      isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
@@ -101,15 +102,17 @@ func dominantColour(_ image: NSImage) -> NSColor? {
     image.draw(in: NSRect(x: 0, y: 0, width: n, height: n))
     NSGraphicsContext.restoreGraphicsState()
     var buckets = [[CGFloat]](repeating: [0, 0, 0, 0], count: 12)   // r, g, b, weight
+    var light = 0, dark = 0
     for x in 0..<n { for y in 0..<n {
         guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.5 else { continue }
+        if c.saturationComponent < 0.2 { if c.brightnessComponent > 0.5 { light += 1 } else { dark += 1 } }
         let w = c.saturationComponent * c.brightnessComponent
         guard w > 0.2 else { continue }
         let i = min(11, Int(c.hueComponent * 12))
         buckets[i][0] += c.redComponent * w; buckets[i][1] += c.greenComponent * w; buckets[i][2] += c.blueComponent * w; buckets[i][3] += w
     } }
     guard let b = buckets.max(by: { $0[3] < $1[3] }), b[3] > CGFloat(n * n) * 0.02 else { return nil }
-    return NSColor(srgbRed: b[0] / b[3], green: b[1] / b[3], blue: b[2] / b[3], alpha: 1)
+    return (NSColor(srgbRed: b[0] / b[3], green: b[1] / b[3], blue: b[2] / b[3], alpha: 1), dark > light ? Palette.ns(Palette.nearBlack) : .white)
 }
 
 let tileColours: [UInt32] = [0x1F6150, 0x7A2A46, 0x3F4A66, 0x4C3FC0, 0x6A4512, 0x2A5A86]
@@ -129,9 +132,10 @@ final class TreeView: FlippedView {
     private var buttons: [Int: PillButton] = [:]
     private var spokenOrder: [NSView] = []
     var onChange: (() -> Void)?
-    /// The row the reason is from, and the colour of its icon: nil if none, or if it is flagged (red).
+    /// The row the reason is from, and its icon's own colours, its fill and the mark on it (a tile's letter is
+    /// white): nil if none, or if it is flagged (red).
     private let speaker: Int?
-    private(set) var speakerColour: NSColor?
+    private(set) var speakerColours: (fill: NSColor, mark: NSColor)?
 
     init(_ rows: [TreeRow], width: CGFloat, allOpen: Bool = false, speaker: Int? = nil) {
         self.rows = rows
@@ -215,7 +219,7 @@ final class TreeView: FlippedView {
         icon.frame.origin.y = y + (rowH - s) / 2
         centres.append(y + rowH / 2)
         if k == speaker {
-            speakerColour = r.tag != nil ? nil : app.map { dominantColour(NSWorkspace.shared.icon(forFile: $0)) } ?? tileColor(r.name)
+            speakerColours = r.tag != nil ? nil : app.map { iconColours(NSWorkspace.shared.icon(forFile: $0)) } ?? (tileColor(r.name), .white)
         }
         var ly = y + (rowH - total) / 2
         for l in labels {

@@ -63,18 +63,23 @@ func registerMenuTests() {
     }
     test("the reason's bar is in the speaker's own colour, readable, with a tail hung at the border") {
         func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
-        func readable(_ s: (fill: NSColor, text: NSColor)) -> Double { Palette.ratio(Palette.hex(s.text), Palette.hex(s.fill)) }
-        // Every hue, saturation and brightness: white or near-black on it at 4.5:1 (large text), or the slate.
-        for h in stride(from: 0.0, to: 1.0, by: 1.0 / 72) { for sat in [0.2, 0.5, 1.0] { for b in [0.2, 0.45, 0.6, 0.8, 1.0] {
-            let out = Palette.speech(NSColor(colorSpace: .sRGB, hue: h, saturation: sat, brightness: b, alpha: 1))
-            check(readable(out) >= Palette.largeText, "h \(h) s \(sat) b \(b): \(readable(out))")
-        } } }
-        for (name, r) in Palette.largeTextPairs() { check(r >= Palette.largeText, "\(name) is \(r):1") }
-        // The colour as it is: a fill that already reads is not changed.
+        // The icon's own pairing, as it is: Claude's white on orange, a tile's white letter on its colour.
         let orange = NSColor(srgbRed: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255, alpha: 1)
-        check(Palette.hex(Palette.speech(orange).fill) == 0xD97757 && Palette.hex(Palette.speech(orange).text) == Palette.nearBlack, "Claude's orange, with dark text")
-        check(Palette.hex(Palette.speech(tileColor("ffsop")).fill) == Palette.hex(tileColor("ffsop")) && Palette.hex(Palette.speech(tileColor("ffsop")).text) == 0xFFFFFF, "a tile as it is, with white")
-        check(Palette.speech(nil).fill === Palette.reason && Palette.speech(.gray).fill === Palette.reason, "no colour, or grey: the slate")
+        let claude = Palette.speech((orange, .white))
+        check(Palette.hex(claude.fill) == 0xD97757 && Palette.hex(claude.text) == 0xFFFFFF, "Claude's orange, with its white")
+        let ffsop = Palette.speech((tileColor("ffsop"), .white))
+        check(Palette.hex(ffsop.fill) == Palette.hex(tileColor("ffsop")) && Palette.hex(ffsop.text) == 0xFFFFFF, "a tile as it is, with its white letter")
+        check(Palette.speech(nil).fill === Palette.reason && Palette.speech((.gray, .white)).fill === Palette.reason, "no colour, or grey: the slate")
+        check(Palette.speech(nil).text == .white, "the slate's text is white")
+        for (name, r) in Palette.largeTextPairs() { check(r >= Palette.largeText, "\(name) is \(r):1") }
+        check(Palette.iconPairs().count == tileColours.count, "the tiles' pairs are recorded")
+        // An icon's mark: a white mark on a colour, and a dark one.
+        func icon(_ fill: NSColor, _ mark: NSColor) -> NSImage {
+            NSImage(size: NSSize(width: 32, height: 32), flipped: false) { r in fill.setFill(); r.fill(); mark.setFill(); NSRect(x: 8, y: 8, width: 12, height: 12).fill(); return true }
+        }
+        check(Palette.hex(iconColours(icon(orange, .white))!.mark) == 0xFFFFFF, "white mark")
+        check(Palette.hex(iconColours(icon(orange, .black))!.mark) == Palette.nearBlack, "dark mark")
+        check(iconColours(icon(.gray, .white)) == nil, "a grey icon has no colour")
 
         let u = Use(verb: "read", service: "1Password", items: [Item(account: "", vault: "Private", item: "github", field: "")], everything: false, forName: nil, command: [], reason: "why")
         var agent = fakeCaller()
@@ -90,7 +95,9 @@ func registerMenuTests() {
             let m = panelModel(headers: [theHeader], use: use, caller: c, status: status)
             let p = PanelView(model: m, authView: NSView(), target: nil, cancel: nil, treeOpen: open)
             guard let tail = all(p).compactMap({ $0 as? SpeechTail }).first, let bar = all(p).compactMap({ $0 as? ReasonBar }).first else { check(false, "\(what): parts"); continue }
-            check(!tail.isHidden && tail.frame.minY == bar.frame.maxY && tail.frame.minX < sideWidth && tail.frame.minX + SpeechTail.lean == sideWidth, "\(what): hung from the bar's bottom at the border")
+            check(!tail.isHidden && tail.frame.maxX == sideWidth && tail.frame.minY == bar.frame.maxY, "\(what): upright edge on the divider, top on the bar's bottom: \(tail.frame)")
+            check(tail.frame.minX == tail.frame.minX.rounded() && tail.frame.minY == tail.frame.minY.rounded() && tail.frame.width == tail.frame.width.rounded(), "\(what): on whole points")
+            if let side = all(p).first(where: { ($0 as? FillView)?.fill == Palette.box }) { check(side.frame.maxX == tail.frame.maxX, "\(what): the side's edge is the tail's") }
             check(tail.fill === bar.fill, "\(what): the tail is the bar's colour")
             if m.tree[m.speaker].tag != nil { check(bar.fill === Palette.reason, "\(what): a flagged row is never red, it is the slate") }
             if what == "for a program" { check(Palette.hex(bar.fill!) == Palette.hex(tileColor("hitsu")), "\(what): hitsu's colour") }
