@@ -27,7 +27,6 @@ Known, and not stopped:
 - **Two accounts with a vault of the same name** look the same unless one request names both.
 - **A program that asks for something harmless first** is known from then on, if you approve that.
 - **Names and icons come from paths and files you can write**: an app in the tree can be imitated, and a session's name edited.
-- **A screenshot overlay** or other window raised over the request cancels it.
 
 VoiceOver is not told when the countdown ends and the sensor starts working.
 
@@ -37,7 +36,6 @@ VoiceOver is not told when the countdown ends and the sensor starts working.
 - **A window to choose vaults** at sign-in, for callers such as ffsop.
 - **`inkan run`.** Release a sealed value to one command, or ask before running it. First real test: AWS's
   `credential_process`, in front of aws-vault.
-- **A log of approvals.**
 - **One window for many requests.** Requests waiting at once show as one list with a box beside each; one touch
   approves the ticked ones. A run of writes is then one touch, not a touch each.
 - **The agent's reason.** A request may carry a short message from the agent, shown as its word, apart from what
