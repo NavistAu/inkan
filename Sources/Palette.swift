@@ -41,6 +41,10 @@ enum Palette {
     /// A write: the words that say what changes, and the outline round it.
     static let ink = role(\.ink)
     static let deny = ns(0xA3122B), denyPressed = ns(0x7D0D20)
+    /// Behind the agent's reason, in white: a strong slate, neither a verdict's red or amber nor a kind's colour;
+    /// lifted in dark, so it stands off the panel and the side.
+    static let reasonLight: UInt32 = 0x3A404B, reasonDark: UInt32 = 0x48505E
+    static let reason = NSColor(name: nil) { a in ns(a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? reasonDark : reasonLight) }
     /// Behind white: the WRITE tag and a written item's tile; lifted in dark, so it does not sink into the slate.
     static let inkFill = NSColor(name: nil) { a in ns(a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 0x6B2FB0 : 0x5B2391) }
 
@@ -86,6 +90,8 @@ enum Palette {
             for (role, fg) in [("ink", s.ink), ("create", s.create), ("delete", s.delete), ("move", s.move)] { out.append(("\(name) \(role) on raised", ratio(fg, s.raised))) }
         }
         out.append(("white on deny", ratio(0xFFFFFF, 0xA3122B)))
+        out.append(("white on reason", ratio(0xFFFFFF, reasonLight)))
+        out.append(("white on dark reason", ratio(0xFFFFFF, reasonDark)))
         out.append(("white on ink", ratio(0xFFFFFF, 0x5B2391)))
         out.append(("white on dark ink", ratio(0xFFFFFF, 0x6B2FB0)))
         for (kind, fill) in fills.sorted(by: { $0.key < $1.key }) { out.append(("white on \(kind)", ratio(0xFFFFFF, fill))) }

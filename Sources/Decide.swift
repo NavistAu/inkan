@@ -43,7 +43,6 @@ struct PanelModel {
     var verb: String          // one of `verbs`; anything but "read" is said over the items, and "write" most
     var spoken: String
     var reason: String? = nil   // the agent's word, cleaned and cut; not Inkan's
-    var reasonBy = ""          // whose word: the agent, or the program that asked
     var writes: Bool { !["read", "sign", "decrypt"].contains(verb) }   // create, write (an edit), delete, move
 }
 
@@ -170,8 +169,6 @@ func panelModel(headers: [Header], use: Use?, caller: Caller, status: CallerStat
         return ([items.joined(separator: ", ")] + [g.vault, g.account, g.service].filter { !$0.isEmpty }.map { "in " + $0 }).joined(separator: ", ")
     }
     let reason = use?.reason.flatMap(cleanReason)
-    let agentRow = rows.last { $0.session != nil && $0.strong }   // named as the tree names it
-    let reasonBy = agentRow.map { $0.session ?? $0.name } ?? clean(caller.name)
     let verb = use.map { verbs.contains($0.verb) ? $0.verb : "write" } ?? "read"   // a verb not known is treated as the strongest
     // The request first: what VoiceOver reads when the window opens.
     let asker = use?.forName.map { clean($0) } ?? rows.last { $0.strong }?.session ?? caller.name
@@ -179,5 +176,5 @@ func panelModel(headers: [Header], use: Use?, caller: Caller, status: CallerStat
     let count = gs.reduce(0) { $0 + $1.rows.count }
     let secrets = everything ? "" : (count == 1 ? "a secret: " : "\(count) secrets: ")
     let spoken = warnings + asker + " asks to " + verb + " " + secrets + what.joined(separator: "; ") + "." + (reason.map { " Its reason: “" + $0 + "”." } ?? "") + " Use Touch ID to allow. Press Escape to deny. Asked through " + who.joined(separator: ", then ") + "."
-    return PanelModel(level: level, tree: rows, heading: heading.isEmpty ? nil : heading, groups: gs, everything: everything, verb: verb, spoken: spoken, reason: reason, reasonBy: reasonBy)
+    return PanelModel(level: level, tree: rows, heading: heading.isEmpty ? nil : heading, groups: gs, everything: everything, verb: verb, spoken: spoken, reason: reason)
 }

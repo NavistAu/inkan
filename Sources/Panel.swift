@@ -108,6 +108,23 @@ final class ArmRing: FlippedView {
     }
 }
 
+/// The agent's reason, across the top as DENY is across the bottom: its words, the full width. Only ever its
+/// word: the tree says who asks, and the bar says nothing of Inkan's.
+final class ReasonBar: FillView {
+    init(_ reason: String) {
+        super.init(frame: NSRect(x: 0, y: 0, width: panelWidth, height: denyHeight))
+        fill = Palette.reason
+        borderWidth = 0
+        setAccessibilityElement(false)   // the spoken sentence says it
+        // At most three lines: wrapped() cuts the middle of anything taller, so DENY stays on the screen.
+        let text = wrapped(attr(reason, ui(20, .medium), .white), x: 40, y: 0, width: panelWidth - 80, limit: 84)
+        frame.size.height = max(denyHeight, text.frame.height + 36)
+        text.frame.origin.y = (frame.height - text.frame.height) / 2
+        addSubview(text)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
+
 struct ErrorState {
     var short: String
     var fix: String
@@ -122,6 +139,7 @@ final class PanelView: FillView {
     private let tree: TreeView
     private let content = FlippedView()
     private var contentHeight: CGFloat = 0
+    private let reasonBar: ReasonBar?
     /// Called when the tree opened or closed and the panel has a new height.
     var onResize: (() -> Void)?
 
@@ -142,6 +160,7 @@ final class PanelView: FillView {
         auth = authView
         request = RequestView(error.map { "\($0.short). \($0.fix)" } ?? model.spoken)
         tree = TreeView(model.tree, width: sideWidth - 36, allOpen: treeOpen)
+        reasonBar = model.reason.map(ReasonBar.init)
         super.init(frame: .zero)
         fill = Palette.panel
         borderWidth = 0
@@ -152,6 +171,7 @@ final class PanelView: FillView {
         addSubview(request)
         addSubview(content)
         addSubview(tree)
+        if let reasonBar { addSubview(reasonBar) }
         buildContent(model, error)
 
         cancelButton.isBordered = false
@@ -170,13 +190,13 @@ final class PanelView: FillView {
 
     /// Only frames change here: the Touch ID view is never recreated.
     private func place() {
-        let h = max(tree.frame.height, contentHeight) + 56
-        frame.size = NSSize(width: panelWidth, height: h + denyHeight)
-        side.frame = NSRect(x: 0, y: 0, width: sideWidth, height: h)
-        tree.frame.origin = NSPoint(x: 20, y: (h - tree.frame.height) / 2)
-        content.frame = NSRect(x: sideWidth + 24, y: (h - contentHeight) / 2, width: panelWidth - sideWidth - 48, height: contentHeight)
+        let h = max(tree.frame.height, contentHeight) + 56, top = reasonBar?.frame.height ?? 0
+        frame.size = NSSize(width: panelWidth, height: top + h + denyHeight)
+        side.frame = NSRect(x: 0, y: top, width: sideWidth, height: h)
+        tree.frame.origin = NSPoint(x: 20, y: top + (h - tree.frame.height) / 2)
+        content.frame = NSRect(x: sideWidth + 24, y: top + (h - contentHeight) / 2, width: panelWidth - sideWidth - 48, height: contentHeight)
         request.frame = content.frame
-        cancelButton.frame = NSRect(x: 0, y: h, width: panelWidth, height: denyHeight)
+        cancelButton.frame = NSRect(x: 0, y: top + h, width: panelWidth, height: denyHeight)
         cancelButton.labelCentre = content.frame.minX + auth.frame.midX
         placeBar()
     }
@@ -313,14 +333,6 @@ final class PanelView: FillView {
         ring.frame = slot
         ring.isHidden = true
         content.addSubview(ring)
-        // The agent's word, under what Inkan checked: quoted and named, in plain text, never in a verdict's colour.
-        if let reason = model.reason {
-            let a = attr(model.reasonBy + " says ", ui(17), Palette.secondary)
-            a.append(attr("“" + reason + "”", NSFontManager.shared.convert(ui(17), toHaveTrait: .italicFontMask), Palette.text))
-            let l = wrapped(a, x: 16, y: y + 14, width: w - 32)
-            content.addSubview(l)
-            y += l.frame.height + 14
-        }
         if let error {
             let l = wrapped(attr("◆ \(error.short). \(error.fix).", ui(16, .semibold), Palette.red), x: 16, y: y + 14, width: w - 32)
             content.addSubview(l)

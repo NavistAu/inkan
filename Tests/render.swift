@@ -95,7 +95,7 @@ func scenarios() -> [Scenario] {
         s("31-edit-seven", use(seven.items, forName: "ffsop", verb: "write"), agent, known),
         s("32-delete-field-increase-contrast", use([i(my, "Private", "hitsu-test", "delete password")], forName: "ffsop", verb: "delete"), caller(), known, contrast: true),
         s("33-sign", use([i(my, "Infra", "release-key", "")], forName: "cosign", verb: "sign"), caller(), known),
-        // The agent's reason: its word, under the items.
+        // The agent's reason: its word, in a bar across the top.
         s("34-read-reason", use([i(my, "Infra", "cloudflare-api", "token")], forName: "terraform", reason: "terraform plan for the staging DNS change"), agent, known),
         s("35-create-reason", use([i(my, "Private", "ci-deploy-token", "set token")], forName: "ffsop", verb: "create", reason: "store the new CI deploy token from GitHub so the release job can use it"), agent, known),
         s("36-reason-at-cap", use([i(my, "Infra", "neon-prod", "connection-string")], forName: "psql", reason: "run the\n migration   that adds the audit table to production, after the dry run on staging passed; then check row counts against the backup and report back to the user before anything else"), agent, known),

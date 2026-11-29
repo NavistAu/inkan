@@ -35,15 +35,24 @@ func registerMenuTests() {
         var u = r.use!
         u.reason = "rotating\nthe CI token"   // a Use built elsewhere is cleaned too
         let m = panelModel(headers: [theHeader], use: u, caller: c, status: known)
-        check(m.reason == "rotating the CI token" && m.reasonBy == "demo-app-21", "carried: \(m.reason ?? "nil") by \(m.reasonBy)")
+        check(m.reason == "rotating the CI token", "carried: \(m.reason ?? "nil")")
         check(m.spoken.contains("in Private. Its reason: “rotating the CI token”. Use Touch ID"), "spoken after the request: \(m.spoken)")
         u.reason = nil
         let plain = panelModel(headers: [theHeader], use: u, caller: c, status: known)
         check(plain.reason == nil && !plain.spoken.contains("reason"), "none, none said")
         func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
         let with = PanelView(model: m, authView: NSView(), target: nil, cancel: nil), without = PanelView(model: plain, authView: NSView(), target: nil, cancel: nil)
-        check(all(with).contains { ($0 as? NSTextField)?.stringValue == "demo-app-21 says “rotating the CI token”" }, "shown as its word")
-        check(with.frame.height > without.frame.height, "one line more, only with a reason")
+        let bars = all(with).compactMap { $0 as? ReasonBar }
+        check(bars.count == 1 && all(without).allSatisfy { !($0 is ReasonBar) }, "a bar only with a reason")
+        let words = bars.first.map { all($0).compactMap { ($0 as? NSTextField)?.stringValue } } ?? []
+        check(words == ["rotating the CI token"], "its words alone: \(words)")
+        check(!all(with).contains { ($0 as? NSTextField)?.stringValue.contains("says") == true }, "no says")
+        check(bars.first.map { $0.frame.minY == 0 && $0.frame.width == with.frame.width && $0.frame.height == denyHeight } == true, "across the top, DENY's height")
+        check(with.frame.height == without.frame.height + denyHeight, "the window grows by the bar alone")
+        u.reason = String(repeating: "word ", count: 60)
+        let capped = PanelView(model: panelModel(headers: [theHeader], use: u, caller: c, status: known), authView: NSView(), target: nil, cancel: nil)
+        let tall = all(capped).compactMap { $0 as? ReasonBar }.first?.frame.height ?? 0
+        check(tall > denyHeight && tall <= 120, "a long reason wraps in the bar, and stays short: \(tall)")
 
         let w = entry(m, verb: "read", outcome: "waiting")
         check(w.reason == "rotating the CI token", "the Waiting list has it")
