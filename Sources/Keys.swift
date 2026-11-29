@@ -63,7 +63,11 @@ func dataDir() throws -> URL {
 
 func writeFile(_ url: URL, _ data: Data) throws {
     let tmp = url.appendingPathExtension("\(getpid()).tmp")
-    guard FileManager.default.createFile(atPath: tmp.path, contents: data, attributes: [.posixPermissions: 0o600]) else { throw Fail.internal("cannot write \(url.path)") }
+    // open(2), not FileManager: that stages its own copy in the system temp folder, which a sandboxed run may not write
+    let fd = open(tmp.path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o600)
+    guard fd >= 0 else { throw Fail.internal("cannot write \(url.path)") }
+    let wrote = data.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+    guard close(fd) == 0, wrote == data.count else { unlink(tmp.path); throw Fail.internal("cannot write \(url.path)") }
     guard rename(tmp.path, url.path) == 0 else { throw Fail.internal("cannot write \(url.path)") }
 }
 

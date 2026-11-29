@@ -46,7 +46,7 @@ func registerReviewTests() {
         }
     }
     test("review: an approval moments ago makes the next wait") {
-        let f = FileManager.default.temporaryDirectory.appendingPathComponent("lock-\(getpid())")
+        let f = tempDir().appendingPathComponent("lock")
         let fd = Darwin.open(f.path, O_CREAT | O_RDWR, 0o600)
         defer { close(fd); unlink(f.path) }
         check(!justApproved(fd), "a new lock file")

@@ -25,7 +25,8 @@ var tests: [(String, () throws -> Void)] = []
 func test(_ name: String, _ body: @escaping () throws -> Void) { tests.append((name, body)) }
 
 func tempDir() -> URL {
-    let d = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("inkan-test-\(UUID().uuidString)")
+    // $TMPDIR first: NSTemporaryDirectory ignores it, and an agent's sandbox lets tests write only there
+    let d = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory()).appendingPathComponent("inkan-test-\(UUID().uuidString)")
     try! FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
     return d
 }
@@ -405,7 +406,7 @@ func registerDecideTests() {
         check(shown(["Ghostty", "claude", "ffsop"], agent: true, .new) == ["claude", "ffsop", "hitsu"], "a flagged program stays")
     }
     test("a vault's picture comes only from its own folder") {
-        let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let d = tempDir()
         let f = d.appendingPathComponent("icons/1Password")
         try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: d) }

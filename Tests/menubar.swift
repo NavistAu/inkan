@@ -23,7 +23,7 @@ func registerMenuTests() {
         let size = (try? Data(contentsOf: try logFile()))?.count ?? 0
         let lines = readLog(last: 2000).count
         check(size <= logLimit + 1000 && lines < 1000 && lines >= logKeep, "size \(size), \(lines) lines")
-        try Data("not json\n".utf8).write(to: try logFile(), options: .atomic)
+        try writeFile(try logFile(), Data("not json\n".utf8))
         check(readLog(last: 5).isEmpty, "a broken line is skipped")
     }
     test("menu: waiting requests, and stale ones cleared") {
