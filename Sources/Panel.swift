@@ -313,6 +313,14 @@ final class PanelView: FillView {
         ring.frame = slot
         ring.isHidden = true
         content.addSubview(ring)
+        // The agent's word, under what Inkan checked: quoted and named, in plain text, never in a verdict's colour.
+        if let reason = model.reason {
+            let a = attr(model.reasonBy + " says ", ui(17), Palette.secondary)
+            a.append(attr("“" + reason + "”", NSFontManager.shared.convert(ui(17), toHaveTrait: .italicFontMask), Palette.text))
+            let l = wrapped(a, x: 16, y: y + 14, width: w - 32)
+            content.addSubview(l)
+            y += l.frame.height + 14
+        }
         if let error {
             let l = wrapped(attr("◆ \(error.short). \(error.fix).", ui(16, .semibold), Palette.red), x: 16, y: y + 14, width: w - 32)
             content.addSubview(l)

@@ -18,7 +18,9 @@ func menuLines(waiting: [LogEntry], services: [Service], recent: [LogEntry], now
         return e.what.count == 1 ? first : "\(first) and \(e.what.count - 1) more"
     }
     var lines: [String?] = ["Waiting"]
-    lines += waiting.isEmpty ? ["  Nothing"] : waiting.map { "  \($0.who) asks to \($0.verb) \(what($0))" }
+    lines += waiting.isEmpty ? ["  Nothing"] : waiting.flatMap { e -> [String?] in
+        ["  \(e.who) asks to \(e.verb) \(what(e))"] + (e.reason.map { ["    “" + cut($0, 80) + "”"] } ?? [])
+    }
     if !services.isEmpty {
         lines += [nil, "Services"]   // the menu adds each service, and its action, beneath
     }

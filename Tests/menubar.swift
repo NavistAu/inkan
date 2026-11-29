@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 func registerMenuTests() {
     test("menu: a request is logged by what the window showed, and only names") {
@@ -15,6 +15,42 @@ func registerMenuTests() {
         appendLog(other)
         check(readLog(last: 10).map(\.outcome) == ["denied", "approved"], "newest first")
         check(readLog(last: 1).count == 1, "last 1")
+    }
+    test("the agent's reason: cleaned and cut, spoken, shown, in the Waiting list, and never logged") {
+        _ = freshDir()
+        func req(_ reason: Any) throws -> Request {
+            let j: [String: Any] = ["v": 1, "blob": goodBlob, "use": ["verb": "read", "items": [["vault": "Private", "item": "github"]], "reason": reason]]
+            return try parseRequest(JSONSerialization.data(withJSONObject: j))
+        }
+        let r = try req("  rotating\n the\tCI   token \u{202E}now ")
+        check(r.use?.reason == "rotating the CI token now", "cleaned to one line: \(r.use?.reason ?? "nil")")
+        let long = try req(String(repeating: "word ", count: 60)).use?.reason ?? ""
+        check(long.count == maxReason && long.hasSuffix("…"), "cut at \(maxReason): \(long.count)")
+        let blank = try req(" \n\t ").use?.reason, short = try req("short").use?.reason
+        check(blank == nil && short == "short", "blank is none")
+        for bad: Any in [7, true, ["x"], ["a": "b"], NSNull()] { check(fails("bad_request") { try req(bad) }, "not a string: \(bad)") }
+
+        var c = fakeCaller()
+        c.chain = [ChainLink(name: "claude", path: "/x/claude", interpreter: false, session: "demo-app-21"), ChainLink(name: "ffsop", path: c.path!, interpreter: false)]
+        var u = r.use!
+        u.reason = "rotating\nthe CI token"   // a Use built elsewhere is cleaned too
+        let m = panelModel(headers: [theHeader], use: u, caller: c, status: known)
+        check(m.reason == "rotating the CI token" && m.reasonBy == "demo-app-21", "carried: \(m.reason ?? "nil") by \(m.reasonBy)")
+        check(m.spoken.contains("in Private. Its reason: “rotating the CI token”. Use Touch ID"), "spoken after the request: \(m.spoken)")
+        u.reason = nil
+        let plain = panelModel(headers: [theHeader], use: u, caller: c, status: known)
+        check(plain.reason == nil && !plain.spoken.contains("reason"), "none, none said")
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        let with = PanelView(model: m, authView: NSView(), target: nil, cancel: nil), without = PanelView(model: plain, authView: NSView(), target: nil, cancel: nil)
+        check(all(with).contains { ($0 as? NSTextField)?.stringValue == "demo-app-21 says “rotating the CI token”" }, "shown as its word")
+        check(with.frame.height > without.frame.height, "one line more, only with a reason")
+
+        let w = entry(m, verb: "read", outcome: "waiting")
+        check(w.reason == "rotating the CI token", "the Waiting list has it")
+        check(menuLines(waiting: [w], services: [], recent: []).contains("    “rotating the CI token”"), "and shows it")
+        appendLog(entry(m, verb: "read", outcome: "approved"))
+        let raw = String(decoding: (try? Data(contentsOf: try logFile())) ?? Data(), as: UTF8.self)
+        check(!raw.isEmpty && !raw.contains("rotating") && !raw.contains("reason"), "never logged: \(raw)")
     }
     test("menu: the log keeps its tail when it grows") {
         _ = freshDir()

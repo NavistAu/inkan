@@ -22,6 +22,7 @@ struct Use: Equatable {
     var everything: Bool
     var forName: String?
     var command: [String]
+    var reason: String? = nil   // the agent's own word on why; shown as its word, never checked
 }
 
 struct Request {
@@ -67,7 +68,7 @@ func parseRequest(_ data: Data) throws -> Request {
     if let scope = try string(top, "scope"), scope != "command" { throw bad("scope must be \"command\"") }
 
     guard let u = top["use"] else { return Request(blobs: blobs, many: many, use: nil) }
-    let use = try object(u, "use", allowed: ["verb", "service", "items", "everything", "for", "command"])
+    let use = try object(u, "use", allowed: ["verb", "service", "items", "everything", "for", "command", "reason"])
     guard let verb = try string(use, "verb", required: true), verbs.contains(verb) else { throw bad("verb must be one of \(verbs.joined(separator: ", "))") }
 
     var items: [Item] = []
@@ -104,5 +105,7 @@ func parseRequest(_ data: Data) throws -> Request {
     var service = try string(use, "service").map { clean($0) }
     if service?.isEmpty == true { service = nil }
 
-    return Request(blobs: blobs, many: many, use: Use(verb: verb, service: service, items: items, everything: everything, forName: forName, command: command))
+    let reason = try string(use, "reason").flatMap(cleanReason)
+
+    return Request(blobs: blobs, many: many, use: Use(verb: verb, service: service, items: items, everything: everything, forName: forName, command: command, reason: reason))
 }

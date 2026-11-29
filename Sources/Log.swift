@@ -10,6 +10,7 @@ struct LogEntry: Codable, Equatable {
     var verb: String
     var what: [String]    // "Private › github · password"
     var outcome: String   // waiting, approved, denied, timed out, failed
+    var reason: String? = nil   // the agent's word: for the menu's Waiting list only, never written to the log
 }
 
 let logLimit = 512 * 1024
@@ -20,13 +21,15 @@ func entry(_ m: PanelModel, verb: String, outcome: String, now: Date = Date()) -
     let agent = m.tree.last { $0.strong && $0.session != nil }?.session
     let who = agent ?? m.tree.last { $0.strong }?.name ?? m.tree.last?.name ?? "unknown"
     let what = m.groups.flatMap { g in g.rows.map { ([g.place, $0.item].filter { !$0.isEmpty }.joined(separator: " › ")) + ($0.field.isEmpty ? "" : " · " + $0.field) } }
-    return LogEntry(time: ISO8601DateFormatter().string(from: now), who: clean(who), verb: verb, what: what, outcome: outcome)
+    return LogEntry(time: ISO8601DateFormatter().string(from: now), who: clean(who), verb: verb, what: what, outcome: outcome, reason: m.reason)
 }
 
 func logFile() throws -> URL { try dataDir().appendingPathComponent("log.jsonl") }
 
 /// Appends one line; past logLimit, keeps the last logKeep lines.
 func appendLog(_ e: LogEntry) {
+    var e = e
+    e.reason = nil   // the log keeps names and outcomes only
     guard let url = try? logFile(), var line = try? JSONEncoder().encode(e) else { return }
     line.append(0x0A)
     var data = (try? Data(contentsOf: url)) ?? Data()

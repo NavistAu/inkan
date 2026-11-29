@@ -31,3 +31,18 @@ func clean(_ s: String, max: Int = 64) -> String {
     let keep = max - 1, head = keep - keep / 2
     return String(chars[..<head]) + "…" + String(chars[(chars.count - keep / 2)...])
 }
+
+let maxReason = 140
+
+/// The first n characters, with "…" in place of the rest.
+func cut(_ s: String, _ n: Int) -> String {
+    let chars = Array(s)
+    return chars.count <= n ? s : String(chars[..<(n - 1)]).trimmingCharacters(in: .whitespaces) + "…"
+}
+
+/// The agent's reason: cleaned as all shown text is, one line, runs of space made one, cut at maxReason.
+func cleanReason(_ s: String) -> String? {
+    let spaced = String(String.UnicodeScalarView(s.unicodeScalars.map { CharacterSet.whitespacesAndNewlines.contains($0) ? " " : $0 }))
+    let words = clean(spaced, max: .max).split(separator: " ").joined(separator: " ")
+    return words.isEmpty ? nil : cut(words, maxReason)
+}
