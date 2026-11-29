@@ -74,6 +74,8 @@ final class RequestView: FlippedView {
 
 /// The whole bar is the button, and it only ever denies. Its label sits under the sensor.
 final class DenyBar: NSButton {
+    /// A click on the window while another app has the keyboard only brings it forward: it never denies.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
     var labelCentre: CGFloat = 0
     override var isFlipped: Bool { true }
     override var focusRingMaskBounds: NSRect { bounds.insetBy(dx: 4, dy: 4) }

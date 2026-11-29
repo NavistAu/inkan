@@ -598,6 +598,9 @@ func registerPromptTests() {
         let p = offscreenPrompt(auth: { _, reply in reply(false, LAError(.userCancel)) }, unseal: { _ in unsealed = true; return Data("plain".utf8) })
         check(outcomeName(p.run()) == "cancelled" && !unsealed, "refused")
     }
+    test("a click that brings the window forward does not deny") {
+        check(!DenyBar(title: "DENY", target: nil, action: nil).acceptsFirstMouse(for: nil), "DENY takes no first click")
+    }
     test("Cancel, SIGTERM, a vanished caller and the timeout all end it with nothing released") {
         var p = offscreenPrompt(auth: { _, _ in })
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { p.cancel() }
