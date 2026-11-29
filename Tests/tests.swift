@@ -59,6 +59,7 @@ func registerTests() {
     registerPromptTests()
     registerLayoutTests()
     registerHardeningTests()
+    registerAgentTests()
 }
 
 // MARK: sanitising

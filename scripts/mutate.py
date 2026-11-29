@@ -12,7 +12,7 @@ both have timing in them."""
 import concurrent.futures, os, re, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FILES = ["Request", "Decide", "Blob", "Caller", "Open", "Seen", "Sanitise", "Prompt"]
+FILES = ["Request", "Decide", "Blob", "Caller", "Open", "Seen", "Sanitise", "Prompt", "Socket", "Agent"]
 PROMPT_LINES = re.compile(r"delay|elapsed|timeout|armDelay|countdown|errorDwell|promptTimeout")   # Prompt: timing only
 COMMENT = re.compile(r"^\s*(//|///|\*)")
 SWAPS = [(" == ", " != "), (" != ", " == "), (" <= ", " < "), (" >= ", " > "), (" < ", " <= "), (" > ", " >= "),
@@ -103,7 +103,7 @@ def test(work, fuzz=0):
 def one(job, tmp, fuzz):
     i, (name, n, what, text, line) = job
     work = f"{tmp}/m{i}"
-    shutil.copytree(f"{tmp}/base", work, ignore=shutil.ignore_patterns("build"))
+    shutil.copytree(f"{tmp}/base", work, ignore=shutil.ignore_patterns("build", "tmp", "data"))   # tmp holds the base run's sockets
     with open(f"{work}/Sources/{name}.swift", "w") as f:
         f.write(text)
     return job, test(work, fuzz)[0]
@@ -142,7 +142,7 @@ def main():
         print(f"\nthe fuzzer, {fuzz} s each, on the survivors:")
         for j in sorted(survivors, key=lambda s: (s[1][0], s[1][1])):
             work = f"{tmp}/s{j[0]}"
-            shutil.copytree(f"{tmp}/base", work, ignore=shutil.ignore_patterns("build"))
+            shutil.copytree(f"{tmp}/base", work, ignore=shutil.ignore_patterns("build", "tmp", "data"))   # tmp holds the base run's sockets
             open(f"{work}/Sources/{j[1][0]}.swift", "w").write(j[1][3])
             print(f"  {j[1][0]}.swift:{j[1][1]} [{j[1][2]}] -> {test(work, fuzz)[0]}", flush=True)
             shutil.rmtree(work, ignore_errors=True)

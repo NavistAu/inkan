@@ -9,6 +9,8 @@ inkan key new|list|rm [id]                                # key new never prompt
 inkan seal --label L --class master|secret [--key id]     # stdin -> blob (base64); never prompts
            [--service S --account A --vault V] [--lock]
 inkan open                                                # stdin: request JSON; stdout: plaintext
+inkan agent                                               # the LaunchAgent that asks for Touch ID (below)
+inkan menu                                                # the menu bar (below)
 ```
 
 Exit: 0 ok; 1 helper failed (`internal`, `bad_blob`); 2 malformed request (`bad_request`);
@@ -16,9 +18,9 @@ Exit: 0 ok; 1 helper failed (`internal`, `bad_blob`); 2 malformed request (`bad_
 not the program it was sealed for (`wrong_caller`).
 The error is one JSON line on stderr.
 
-The window waits for you with no time limit, and comes up without taking the keyboard. While it
-waits, Inkan is one Cmd-Tab away; switching to it gives the window the keyboard, and then Esc denies.
-Only the sensor approves.
+A request waits for you with no time limit; a caller that goes takes its request with it. With the agent
+running, a request waits in its queue until you ask for its window (below). The window comes up without
+taking the keyboard unless you asked for it; then Esc denies. Only the sensor approves.
 
 ## Build
 
@@ -56,13 +58,38 @@ prompt of its own. It still needs your finger.
 handle, useless off this Mac), `keys/default`, `seen.json` (callers that have had a secret
 released) and `lock`. The app is an accessory app (`LSUIElement`): no Dock icon.
 Also `log.jsonl` (each request a window showed, and its outcome: names only, never a value; the last 500 kept),
-`queue/` (requests waiting for their window), `config.json` (the menu's settings) and `providers/` (sockets of services that use Inkan).
+`queue/` (requests waiting for their window, written by the agent or by a one-shot `inkan open`: names only), `config.json` (the menu's settings),
+`providers/` (sockets of services that use Inkan), and the agent's `agent.sock` and `agent.lock` (one agent to a folder; `INKAN_DIR` gets its own).
+
+## The agent
+
+`inkan agent`, started at login by `contrib/au.com.navist.inkan.agent.plist`, is the one process that asks for
+Touch ID, and so it works for callers in a sandbox. It listens on `agent.sock` in the data folder (made 0700,
+the socket 0600). `inkan open` does not change for its callers: with the agent running it is the agent's client;
+with none (the socket is not there, or no one listens) it shows its own window as before.
+
+- **Who asks** is found by the agent, not taken from the client: the client must be this very build of Inkan, with
+  nothing put into it, known by its audit token; the caller is that client's parent, checked as before. A client
+  from another login session (an SSH login), or a session that is remote or has no console, is refused: exit 3,
+  `unavailable`. Another build of Inkan as the client is closed unread; it tries again for 3 s, then shows its own window.
+- **The agent never holds a secret.** The client sends each blob without its sealed box; the agent answers with the
+  32-byte key that opens that blob and no other, and the client opens it. Each window has its own Touch ID context
+  and its own key references, both dropped when it ends.
+- **The queue first.** By default a request opens no window when it arrives. It waits in the agent's queue, and the
+  menu bar shows the count. Its window opens when you ask: the shortcut, a click on Inkan in the menu bar (right- or
+  Control-click for the menu), or on the request in the menu's Waiting list. It opens the oldest, with the keyboard;
+  once it ends, the next one opens, until the queue is empty. A request that arrives later waits for the next ask.
+  Settings can show each window at once instead.
+- **In a sandbox**, list the socket (not the folder) for `inkan open` to reach it. For Claude Code, in
+  `sandbox.network.allowUnixSockets`: `~/Library/Application Support/inkan/agent.sock`. A sandbox that does not
+  list it makes `inkan open` exit 3, `unavailable`, naming the path to list. Listing it lets a sandboxed command ask;
+  the window still decides.
 
 ## The menu
 
 `inkan menu`, started at login (`contrib/au.com.navist.inkan.menu.plist`), puts Inkan in the menu bar: what
 is waiting (the icon turns orange, with the count beside it), what each service says of itself, and the last
-requests. It approves nothing. A service lists itself with a socket in `providers/` that answers
+requests. It approves nothing; it asks the agent for a window. A service lists itself with a socket in `providers/` that answers
 `{"req":{"op":"status"}}` with one line, `{"out":"<a few words>"}`.
 
 **Settings…** (⌘,) in the menu opens Inkan's Settings window, saved to `config.json` as you change it:
@@ -70,9 +97,10 @@ requests. It approves nothing. A service lists itself with a socket in `provider
 - **Shortcut**: a key of your choice (none by default) that brings the waiting window forward from any app
   with the keyboard, so Esc denies and the sensor approves. Click the field and press the keys; Esc cancels,
   the (x) clears. The key itself never approves.
-- **When a request arrives**: wait in the background, one ⌘Tab away (the default); bring the window forward
-  with the keyboard; or wait in the background out of ⌘Tab, reached by the shortcut only. With VoiceOver on, the
-  window always takes the keyboard, so VoiceOver can read the request. It applies to the next window.
+- **When a request arrives**: wait in the agent's queue until you ask (the default; with no agent, as the next
+  choice); or show the window at once: in the background, one ⌘Tab away; forward, with the keyboard; or in the
+  background out of ⌘Tab, reached by the shortcut only. With VoiceOver on, the window always takes the keyboard, so
+  VoiceOver can read the request. It applies to the next window.
 
 ## The window
 

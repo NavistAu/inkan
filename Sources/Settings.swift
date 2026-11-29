@@ -4,6 +4,7 @@ import AppKit
 // config.json as they change; the shortcut re-registers at once, the focus applies to the next window.
 
 let focusTitles: [(Focus, String)] = [
+    (.queue, "Wait in the queue until you ask: the shortcut, or Inkan in the menu bar"),
     (.background, "Wait in the background (reach it with ⌘Tab or the shortcut)"),
     (.forward, "Bring it forward with the keyboard"),
     (.hidden, "Wait in the background, out of ⌘Tab (shortcut only)"),
@@ -36,7 +37,7 @@ final class SettingsView: NSView {
         choices.orientation = .vertical
         choices.alignment = .leading
         choices.spacing = 10
-        let focus = group([choices, note("With VoiceOver on, the window always takes the keyboard, so VoiceOver can read the request.")])
+        let focus = group([choices, note("The queue needs Inkan's agent; without it, the window waits in the background. With VoiceOver on, the window always takes the keyboard, so VoiceOver can read the request.")])
 
         let stack = NSStackView(views: [header("Shortcut"), shortcut, header("When a request arrives"), focus])
         stack.orientation = .vertical

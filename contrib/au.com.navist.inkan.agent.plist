@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Inkan's agent, started at login and so outside any sandbox: it draws every window and is the only process
+     that asks for Touch ID. Copy to ~/Library/LaunchAgents/, set the path, then
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/au.com.navist.inkan.agent.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>au.com.navist.inkan.agent</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/YOU/Applications/Inkan.app/Contents/MacOS/inkan</string>
+    <string>agent</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>

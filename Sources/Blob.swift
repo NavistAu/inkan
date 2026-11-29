@@ -59,13 +59,14 @@ private func kek(_ shared: SharedSecret, eph: Data, pub: Data, aad: Data) -> Sym
     shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: eph + pub, sharedInfo: Data("inkan-seal-v1".utf8) + aad, outputByteCount: 32)
 }
 
-func parseBlob(_ b: Data) throws -> ParsedBlob {
+/// A blob, or with head a blob's head: everything but the AES-GCM box, which is what the agent is sent.
+func parseBlob(_ b: Data, head: Bool = false) throws -> ParsedBlob {
     let b = Data(b) // zero-based indices
     let fixed = blobMagic.count + keyIDLength + 2
     guard b.count > fixed, b.prefix(blobMagic.count) == blobMagic else { throw Fail.badBlob("not an inkan blob") }
     let hlen = Int(b[fixed - 2]) << 8 | Int(b[fixed - 1])
     let hEnd = fixed + hlen
-    guard hlen > 0, hlen <= maxHeader, b.count >= hEnd + 65 + 28 else { throw Fail.badBlob("truncated blob") }
+    guard hlen > 0, hlen <= maxHeader, head ? b.count == hEnd + 65 : b.count >= hEnd + 65 + 28 else { throw Fail.badBlob("truncated blob") }
     return ParsedBlob(keyID: b[blobMagic.count..<blobMagic.count + keyIDLength], header: try decodeHeader(b[fixed..<hEnd]),
                       aad: b[..<hEnd], ephemeral: b[hEnd..<hEnd + 65], box: b[(hEnd + 65)...])
 }
@@ -83,16 +84,26 @@ func sealBlob(_ plain: Data, header: Header, recipient pub: Data) throws -> Data
     return aad + ephPub + box.combined!
 }
 
-/// Opens a parsed blob with a key that has had its approval. Failure here means
-/// the blob was altered, or is not for this key: nothing is released.
-func openBlob(_ b: ParsedBlob, with key: Agreer) throws -> Data {
+extension ParsedBlob {
+    var head: Data { aad + ephemeral }
+}
+
+/// The key that opens this blob's box and no other: what the agent answers with. It needs only the head.
+func blobKey(_ b: ParsedBlob, with key: Agreer) throws -> SymmetricKey {
     guard keyID(of: key.publicX963) == b.keyID else { throw Fail.badBlob("blob is for another key") }
     guard let peer = try? P256.KeyAgreement.PublicKey(x963Representation: b.ephemeral) else { throw Fail.badBlob("bad ephemeral key") }
     // The Secure Enclave's errors (Touch ID refused, key gone) come out of here as they are.
-    let shared = try key.agree(with: peer)
+    return kek(try key.agree(with: peer), eph: b.ephemeral, pub: key.publicX963, aad: b.aad)
+}
+
+/// Opens the box with its key. Failure means the blob was altered, or the key is not its own: nothing is released.
+func openBox(_ b: ParsedBlob, with k: SymmetricKey) throws -> Data {
     do {
-        return try AES.GCM.open(try AES.GCM.SealedBox(combined: b.box), using: kek(shared, eph: b.ephemeral, pub: key.publicX963, aad: b.aad), authenticating: b.aad)
+        return try AES.GCM.open(try AES.GCM.SealedBox(combined: b.box), using: k, authenticating: b.aad)
     } catch {
         throw Fail.badBlob("blob does not open")
     }
 }
+
+/// Opens a parsed blob with a key that has had its approval.
+func openBlob(_ b: ParsedBlob, with key: Agreer) throws -> Data { try openBox(b, with: try blobKey(b, with: key)) }

@@ -78,6 +78,11 @@ final class Prompt: NSObject {
     var delay: TimeInterval
     /// Tests run without a window or any change of focus.
     var offscreen = false
+    /// The agent's: the focus when the person asked for the window, the policy it goes back to, and its client gone.
+    var focus: Focus?
+    var leaveAs: NSApplication.ActivationPolicy = .prohibited
+    var alsoGone: () -> Bool = { false }
+    private static var launched = false
 
     private let ctx = LAContext()
     private var window: PromptWindow?
@@ -124,7 +129,7 @@ final class Prompt: NSObject {
             previous = NSWorkspace.shared.frontmostApplication
             app.setActivationPolicy(.accessory)
         }
-        app.finishLaunching()
+        if !Prompt.launched { app.finishLaunching(); Prompt.launched = true }
         ctx.localizedReason = "release a secret to " + clean(caller.name, max: 40)
 
         let glyph: NSView = offscreen ? NSView() : LAAuthenticationView(context: ctx, controlSize: .regular)
@@ -135,7 +140,7 @@ final class Prompt: NSObject {
             // By default it comes to the front without the keyboard: whoever is typing elsewhere goes on typing there.
             // The person may choose otherwise in Settings. With VoiceOver on it takes the focus, so that VoiceOver
             // reads the request; an announcement would be talked over.
-            let focus = focusBehaviour(loadConfig().focus, voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
+            let focus = focusBehaviour(self.focus ?? loadConfig().focus, voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
             window.initialFirstResponder = panel?.request
             if focus == .forward {
                 window.makeKeyAndOrderFront(nil)
@@ -166,8 +171,9 @@ final class Prompt: NSObject {
 
         timer?.invalidate()
         signals.forEach { $0.cancel() }
+        for sig in [SIGINT, SIGTERM, SIGHUP] { signal(sig, SIG_DFL) }   // the agent goes on, and launchd must still stop it
         if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
-        if case .failure = outcome! { ctx.invalidate() }
+        ctx.invalidate()   // on success too: the agent lives on. Not enough alone (phase 0): it also drops the window's keys
         if !offscreen {
             teardown(app)
             restoreFocus(previous)
@@ -242,7 +248,7 @@ final class Prompt: NSObject {
     private func tick() {
         guard outcome == nil else { return }
         let now = Date()
-        if !stillThere(caller) { return finish(.failure(.cancelled)) }   // the caller is gone: nobody will read it
+        if !stillThere(caller) || alsoGone() { return finish(.failure(.cancelled)) }   // the caller is gone: nobody will read it
         if let until = errorUntil {
             if now >= until { cancel() }
             return
@@ -325,7 +331,7 @@ final class Prompt: NSObject {
         window?.close()
         window = nil
         panel = nil
-        app.setActivationPolicy(.prohibited)
+        app.setActivationPolicy(leaveAs)
         // The window server can lag the app: pump until it reports no window of ours, at most 500 ms.
         let deadline = Date(timeIntervalSinceNow: 0.5)
         while windowsOnScreen() > 0 && Date() < deadline {

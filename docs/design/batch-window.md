@@ -1,6 +1,7 @@
 # One window for many requests: design
 
-Status: draft for review. Nothing here is built. Written 2026-11-29 against `4c528a0`, on macOS 15.7.7.
+Status: phase 1 is built (the agent, one request to a window), with one change the user decided: requests wait
+in the agent's queue until the person asks for a window (see README, "The agent"). Phases 2 to 4 are not built. Written 2026-11-29 against `4c528a0`, on macOS 15.7.7.
 
 From [ROADMAP.md](../../ROADMAP.md): "One window for many requests. Requests waiting at once show as one
 list with a box beside each; one touch approves the ticked ones. A run of writes is then one touch, not a

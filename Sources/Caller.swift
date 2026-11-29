@@ -46,6 +46,7 @@ struct Caller: Equatable {
     var verified: Bool
     var runsScripts = false    // a shell or interpreter: what it runs cannot be checked
     var injectable = false     // not protected from code put into it: its signature says nothing of what it runs
+    var child = getpid()       // the Inkan process it started: this one, or the agent's client
 
     var name: String { path.map { clean(($0 as NSString).lastPathComponent) } ?? "unknown program" }
     static let unknown = Caller(pid: 0, start: 0, path: nil, signature: .unchecked, chain: [], verified: false)
@@ -76,18 +77,22 @@ func checkSignature(pid: pid_t) -> Signature {
 }
 
 @_silgen_name("csops") private func csops(_ pid: pid_t, _ op: UInt32, _ out: UnsafeMutableRawPointer, _ size: Int) -> Int32
+@_silgen_name("csops_audittoken") private func csops_audittoken(_ pid: pid_t, _ op: UInt32, _ out: UnsafeMutableRawPointer, _ size: Int, _ token: UnsafeMutablePointer<audit_token_t>) -> Int32
 
 /// The entitlements that let other code into a hardened program.
 let openDoors = ["com.apple.security.get-task-allow", "com.apple.security.cs.allow-dyld-environment-variables", "com.apple.security.cs.disable-library-validation"]
 
 /// True if code could have been put into the running program (DYLD_INSERT_LIBRARIES, a library,
 /// a debugger): it has no hardened runtime, or an entitlement undoes it. Unreadable counts as true.
-func injectable(pid: pid_t) -> Bool {
-    var flags: UInt32 = 0
+/// With an audit token, the process is held by it, and a reused pid is not mistaken for it.
+func injectable(pid: pid_t, token: audit_token_t? = nil) -> Bool {
+    var flags: UInt32 = 0, t = token ?? audit_token_t()
     let runtime: UInt32 = 0x10000, taskAllow: UInt32 = 0x4, debugged: UInt32 = 0x1000_0000   // CS_RUNTIME, CS_GET_TASK_ALLOW, CS_DEBUGGED
-    guard csops(pid, 0, &flags, 4) == 0, flags & runtime != 0, flags & (taskAllow | debugged) == 0 else { return true }
+    let read = token == nil ? csops(pid, 0, &flags, 4) : csops_audittoken(pid, 0, &flags, 4, &t)
+    guard read == 0, flags & runtime != 0, flags & (taskAllow | debugged) == 0 else { return true }
     var code: SecCode?, stat: SecStaticCode?, info: CFDictionary?
-    guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess, let code,
+    let guest: [CFString: Any] = token.map { [kSecGuestAttributeAudit: $0.data] } ?? [kSecGuestAttributePid: pid]
+    guard SecCodeCopyGuestWithAttributes(nil, guest as CFDictionary, [], &code) == errSecSuccess, let code,
           SecCodeCheckValidity(code, [], nil) == errSecSuccess,   // ties the file read below to what runs
           SecCodeCopyStaticCode(code, [], &stat) == errSecSuccess, let stat,
           SecCodeCopySigningInformation(stat, SecCSFlags(rawValue: kSecCSSigningInformation | kSecCSRequirementInformation), &info) == errSecSuccess,
@@ -122,15 +127,22 @@ func meets(_ c: Caller, _ requirement: String) -> Bool {
 /// The kernel counts a process's execs (idversion), and gives a child the count its parent had
 /// when it started it. A parent that has exec'd since is not the program that asked: it could
 /// have started us, then become the trusted one. Unreadable counts as swapped.
-func swapped(parent: pid_t) -> Bool {
-    // proc_uniqidentifierinfo, private: uuid 16, uniqueid 8, puniqueid 8, idversion 4, orig_ppidversion 4, reserved 16.
-    func info(_ pid: pid_t) -> [UInt8]? {
-        var b = [UInt8](repeating: 0, count: 56)
-        return proc_pidinfo(pid, 17, 0, &b, 56) == 56 ? b : nil
-    }
-    guard let me = info(getpid()), let p = info(parent) else { return true }
+func swapped(parent: pid_t, child: pid_t = getpid()) -> Bool {
+    guard let me = uniqueInfo(child), let p = uniqueInfo(parent) else { return true }
     return me[24..<32] != p[16..<24] || me[36..<40] != p[32..<36]
 }
+
+/// proc_uniqidentifierinfo, private: uuid 16, uniqueid 8, puniqueid 8, idversion 4, orig_ppidversion 4, reserved 16.
+private func uniqueInfo(_ pid: pid_t) -> [UInt8]? {
+    var b = [UInt8](repeating: 0, count: 56)
+    return proc_pidinfo(pid, 17, 0, &b, 56) == 56 ? b : nil
+}
+
+/// The kernel's count of a pid's uses, as an audit token carries it: tells a process from a later one with its pid.
+func pidVersion(_ pid: pid_t) -> UInt32? { uniqueInfo(pid).map { $0[32..<36].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) } } }
+
+/// A process's parent: getppid for this one, the kernel's word for another.
+func parent(of child: pid_t) -> pid_t? { child == getpid() ? getppid() : procInfo(child)?.ppid }
 
 let shells: Set<String> = ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "env"]
 let interpreters: Set<String> = ["python", "pythonw", "node", "nodejs", "deno", "bun", "ruby", "perl", "php", "lua", "luajit", "osascript",
@@ -235,21 +247,22 @@ func chain(from pid: pid_t) -> [ChainLink] {
     return links.reversed()
 }
 
-/// Resolves the parent. Call it first thing, before anything slow.
-func resolveCaller() -> Caller {
-    let pid = getppid()
+/// Resolves the parent of child: of this process, or of the agent's client. Call it first thing, before anything slow.
+func resolveCaller(child: pid_t = getpid()) -> Caller {
     var unknown = Caller.unknown
+    unknown.child = child
+    guard let pid = parent(of: child) else { return unknown }
     unknown.pid = pid
     guard pid > 1, let info = procInfo(pid), let path = procPath(pid) else { return unknown }
     let sig = checkSignature(pid: pid)
     let open = injectable(pid: pid)
     let links = chain(from: pid)
     // Still the same process after all that? A parent that exited has been replaced by launchd.
-    guard getppid() == pid, procInfo(pid)?.start == info.start, !swapped(parent: pid) else { return unknown }
-    return Caller(pid: pid, start: info.start, path: path, signature: sig, chain: links, verified: true, runsScripts: inkan.runsScripts(path), injectable: open)
+    guard parent(of: child) == pid, procInfo(pid)?.start == info.start, !swapped(parent: pid, child: child) else { return unknown }
+    return Caller(pid: pid, start: info.start, path: path, signature: sig, chain: links, verified: true, runsScripts: inkan.runsScripts(path), injectable: open, child: child)
 }
 
 /// False once the caller has exited (the parent is then launchd) or been replaced.
 func stillThere(_ c: Caller) -> Bool {
-    getppid() == c.pid && (!c.verified || (procInfo(c.pid)?.start == c.start && !swapped(parent: c.pid)))
+    parent(of: c.child) == c.pid && (!c.verified || (procInfo(c.pid)?.start == c.start && !swapped(parent: c.pid, child: c.child)))
 }

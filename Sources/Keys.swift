@@ -55,10 +55,15 @@ let backend: KeyBackend = SEBackend()
 /// The helper's data directory: key handles, the seen-callers file, the prompt lock.
 /// INKAN_DIR moves it (for trying the app without touching the real one).
 func dataDir() throws -> URL {
-    let dir = ProcessInfo.processInfo.environment["INKAN_DIR"].map { URL(fileURLWithPath: $0) }
-        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/inkan")
+    let dir = dataRoot()
     try FileManager.default.createDirectory(at: dir.appendingPathComponent("keys"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     return dir
+}
+
+/// The data folder's path, made nowhere: `inkan open` in a sandbox may create nothing there.
+func dataRoot() -> URL {
+    ProcessInfo.processInfo.environment["INKAN_DIR"].map { URL(fileURLWithPath: $0) }
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/inkan")
 }
 
 func writeFile(_ url: URL, _ data: Data) throws {

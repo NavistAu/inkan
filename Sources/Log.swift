@@ -57,14 +57,15 @@ func queueDir() throws -> URL {
 }
 
 /// Says this request is waiting; removed when the process ends (unqueue), or seen as stale by its pid.
-func enqueue(_ e: LogEntry) {
+/// The agent files each request under its client's pid.
+func enqueue(_ e: LogEntry, pid: pid_t = getpid()) {
     guard let d = try? queueDir(), let data = try? JSONEncoder().encode(e) else { return }
-    try? writeFile(d.appendingPathComponent("\(getpid()).json"), data)
+    try? writeFile(d.appendingPathComponent("\(pid).json"), data)
 }
 
-func unqueue() {
+func unqueue(pid: pid_t = getpid()) {
     guard let d = try? queueDir() else { return }
-    unlink(d.appendingPathComponent("\(getpid()).json").path)
+    unlink(d.appendingPathComponent("\(pid).json").path)
 }
 
 /// Requests waiting now, oldest first.
@@ -96,21 +97,10 @@ func serviceStatus(_ socket: String, timeout: TimeInterval = 0.5) -> String? { s
 /// One request to a service, one answer. The menu sends an action only when it is clicked.
 func serviceAsk(_ socket: String, _ op: String, timeout: TimeInterval = 0.5) -> ServiceAnswer? {
     guard op.allSatisfy({ $0.isLetter }) else { return nil }
-    let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+    let fd = connectUnix(socket).fd   // a service that hangs up kills nothing: SO_NOSIGPIPE
     guard fd >= 0 else { return nil }
     defer { close(fd) }
-    var one: Int32 = 1
-    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))   // a service that hangs up kills nothing
-    var tv = timeval(tv_sec: Int(timeout), tv_usec: Int32((timeout - floor(timeout)) * 1_000_000))
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-    var addr = sockaddr_un()
-    addr.sun_family = sa_family_t(AF_UNIX)
-    let path = Array(socket.utf8)
-    guard path.count < MemoryLayout.size(ofValue: addr.sun_path) else { return nil }
-    withUnsafeMutableBytes(of: &addr.sun_path) { b in for (i, c) in path.enumerated() { b[i] = c } }
-    let ok = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
-    guard ok == 0 else { return nil }
+    setTimeout(fd, timeout)
     let ask = Array("{\"req\":{\"op\":\"\(op)\"}}\n".utf8)
     guard write(fd, ask, ask.count) == ask.count else { return nil }
     var buf = [UInt8](repeating: 0, count: 4096), got = 0

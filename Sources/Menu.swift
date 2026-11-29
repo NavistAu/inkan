@@ -1,8 +1,8 @@
 import AppKit
 
 // `inkan menu`: Inkan in the menu bar, started at login. It shows what is waiting, what services
-// say, and what was asked lately. It approves nothing and opens nothing: only a window and a
-// finger do that.
+// say, and what was asked lately. It approves nothing: only a window and a finger do that. While
+// something waits, a click on the icon or on a waiting request asks the agent for its window.
 
 /// The status item's count and its spoken label, as data: nothing beside the icon while nothing waits.
 func statusTitle(waiting n: Int) -> (title: String, label: String) { n > 0 ? ("\(n)", "Inkan, \(n) waiting") : ("", "Inkan") }
@@ -46,7 +46,9 @@ final class MenuController: NSObject, NSMenuDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in self?.hotKey.unregister() }
         menu.delegate = self
         menu.autoenablesItems = false
-        item.menu = menu
+        item.button?.target = self
+        item.button?.action = #selector(clicked)
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         refreshIcon()
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refreshIcon() }
     }
@@ -61,13 +63,29 @@ final class MenuController: NSObject, NSMenuDelegate {
         button.image = image
         button.title = t.title
         button.setAccessibilityLabel(t.label)
+        button.setAccessibilityHelp(n > 0 ? "Shows the oldest request. Control-click for the menu." : nil)
     }
+
+    /// While something waits, a click asks for its window; a right or Control click, and any click otherwise, opens the menu.
+    @objc func clicked() {
+        let e = NSApp.currentEvent
+        if !waiting().isEmpty, e?.type != .rightMouseUp, e?.modifierFlags.contains(.control) != true { return bringWaitingForward() }
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+
+    @objc func showWaiting() { bringWaitingForward() }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        for line in menuLines(waiting: waiting(), services: services(), recent: readLog(last: 10)) {
+        let waits = waiting()
+        var section = ""
+        for line in menuLines(waiting: waits, services: services(), recent: readLog(last: 10)) {
             guard let line else { menu.addItem(.separator()); continue }
+            if !line.hasPrefix("  ") { section = line }
             let i = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            if section == "Waiting", !waits.isEmpty, line.hasPrefix("  ") { i.action = #selector(showWaiting); i.target = self }   // a click asks for the window
             i.isEnabled = line.hasPrefix("  ")   // headings are greyed; entries read normally
             if !line.hasPrefix("  ") { i.attributedTitle = NSAttributedString(string: line, attributes: [.font: NSFont.menuFont(ofSize: 0).withWeight(.semibold)]) }
             menu.addItem(i)

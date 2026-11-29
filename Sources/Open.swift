@@ -1,8 +1,10 @@
 import AppKit
+import CryptoKit
 import Foundation
 import LocalAuthentication
 
-// `inkan open`: one request on stdin, the plaintext on stdout after Touch ID.
+// `inkan open`: one request on stdin, the plaintext on stdout after Touch ID. With the agent running it is the
+// agent's client; with none, it shows its own window (the one-shot).
 
 /// Prompts are serialised with a lock file: a second request waits unseen, and its 60 s
 /// starts when it is shown. The lock is held until this process exits.
@@ -51,9 +53,74 @@ func refuse(_ caller: Caller, _ headers: [Header]) throws {
 }
 
 func openCommand() throws {
-    let caller = resolveCaller()          // first: the parent is resolved once, at the start
+    let path = agentSocketPath()
+    var c = connectUnix(path)             // first: the agent resolves this process's parent as it accepts
+    switch route(connectError: c.err) {
+    case .sandboxed: throw sandboxRefusal(path)
+    case .oneShot:
+        let caller = resolveCaller()      // first: the parent is resolved once, at the start
+        return try openOneShot(caller: caller, input: try readStdin(limit: maxStdin))
+    case .agent: break
+    }
+    let input = try readStdin(limit: maxStdin)
+    let req = try parseRequest(input)
+    let blobs = try req.blobs.map { try parseBlob($0) }
+    // No answer: the agent went, or does not take this build. Ask again for 3 s (launchd restarts it), then the one-shot.
+    var deadline: Date?
+    while true {
+        let fd = c.fd
+        defer { close(fd) }
+        if let plain = try askAgent(fd, input: input, req: req, blobs: blobs) { return out(plain) }
+        let until = deadline ?? Date().addingTimeInterval(3)
+        deadline = until
+        repeat {
+            guard Date() < until else { return try openOneShot(caller: resolveCaller(), input: input) }
+            usleep(200_000)
+            c = connectUnix(path)
+            if route(connectError: c.err) == .sandboxed { throw sandboxRefusal(path) }
+        } while c.err != 0
+    }
+}
+
+/// One request to the agent: the blobs go without their boxes, the keys come back, and they open here.
+/// Nil if the agent answered nothing.
+private func askAgent(_ fd: Int32, input: Data, req: Request, blobs: [ParsedBlob]) throws -> Data? {
+    var uid: uid_t = 0, gid: gid_t = 0
+    guard getpeereid(fd, &uid, &gid) == 0, uid == getuid() else { throw Fail.unavailable("Inkan's socket belongs to another user") }
+    guard var o = try JSONSerialization.jsonObject(with: input) as? [String: Any] else { throw Fail.badRequest("not JSON") }
+    let heads = blobs.map { $0.head.base64EncodedString() }
+    if req.many { o["blobs"] = heads } else { o["blob"] = heads[0] }
+    var ask: [String: Any] = ["open": o]
+    #if TEST
+    ask["test_ui"] = ProcessInfo.processInfo.environment["INKAN_TEST_UI"] ?? ""
+    #endif
+    // No time limit: the request waits for the person, in the agent's queue or its window.
+    guard sendLine(fd, ask), let a = readLine(fd, max: 64 * 1024) else { return nil }
+    if let e = a["error"] as? String { throw Fail.relayed(clean(e, max: 20), clean(a["detail"] as? String ?? "", max: 300)) }
+    guard let keys = a["keys"] as? [String], keys.count == blobs.count else { throw Fail.internal("the agent's answer does not parse") }
+    let plains: [Data]
+    do {
+        plains = try zip(blobs, keys).map { b, k in
+            guard let key = Data(base64Encoded: k), key.count == 32 else { throw Fail.internal("the agent's answer does not parse") }
+            return try openBox(b, with: SymmetricKey(data: key))
+        }
+    } catch {
+        sendLine(fd, ["opened": false])
+        throw error
+    }
+    setTimeout(fd, 5)
+    sendLine(fd, ["opened": true])
+    _ = readLine(fd, max: 16)   // the agent closes once it has recorded the caller
+    return req.many ? try JSONSerialization.data(withJSONObject: plains.map { $0.base64EncodedString() }) : plains[0]
+}
+
+/// Today's `inkan open`, with no agent: its own window for one request.
+func openOneShot(caller: Caller, input: Data) throws {
+    #if TEST
+    if ProcessInfo.processInfo.environment["INKAN_TEST_NO_FALLBACK"] != nil { throw Fail.internal("fell back to the one-shot") }
+    #endif
     guard caller.pid > 1 else { throw Fail.cancelled }   // already orphaned: nobody to answer
-    let req = try parseRequest(try readStdin(limit: maxStdin))
+    let req = try parseRequest(input)
     let blobs = try req.blobs.map { try parseBlob($0) }
     let headers = blobs.map(\.header)
     let use = try bind(req.use, to: headers)
@@ -108,7 +175,9 @@ private func shown(_ model: PanelModel, caller: Caller, headers: [Header], lock:
     default: throw Fail.internal("INKAN_TEST_UI must be approve or cancel")
     }
     #else
-    guard windowServerAvailable() else { throw Fail.unavailable("no window server: this is an SSH session or the screen is locked") }
+    guard windowServerAvailable() else {
+        throw Fail.unavailable("no window server: this is an SSH session, the screen is locked, or a sandbox (then start `inkan agent` and allow \(agentSocketPath()))")
+    }
     plain = try Prompt(model: model, sealedBy: headers[0].sealedBy, caller: caller, authenticate: Prompt.realAuthenticate, unseal: unseal, soon: justApproved(lock)).run().get()
     #endif
     return plain

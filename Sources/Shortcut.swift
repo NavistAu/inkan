@@ -47,20 +47,21 @@ struct Shortcut: Codable, Equatable {
 
 /// What the prompt does when a request arrives.
 enum Focus: String, Codable, CaseIterable {
-    case background   // no keyboard, behind the front app in ⌘Tab: the default
+    case queue        // no window until the person asks for it (the agent's; the default). Without the agent, as background
+    case background   // no keyboard, behind the front app in ⌘Tab
     case forward      // takes the keyboard at once
     case hidden       // no keyboard, not in ⌘Tab: reached by the shortcut only
 }
 
 /// What the prompt does: VoiceOver always gets the keyboard, so it can read the request.
-func focusBehaviour(_ setting: Focus, voiceOver: Bool) -> Focus { voiceOver ? .forward : setting }
+func focusBehaviour(_ setting: Focus, voiceOver: Bool) -> Focus { voiceOver ? .forward : setting == .queue ? .background : setting }
 
 /// The data folder's config.json. Each setting falls back to its default alone if it is missing or bad.
 struct Config: Codable, Equatable {
     var shortcut: Shortcut?
-    var focus: Focus = .background
+    var focus: Focus = .queue
 
-    init(shortcut: Shortcut? = nil, focus: Focus = .background) {
+    init(shortcut: Shortcut? = nil, focus: Focus = .queue) {
         self.shortcut = shortcut
         self.focus = focus
     }
@@ -68,7 +69,7 @@ struct Config: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         shortcut = (try? c.decodeIfPresent(Shortcut.self, forKey: .shortcut)) ?? nil
-        focus = (try? c.decodeIfPresent(Focus.self, forKey: .focus)) ?? .background
+        focus = (try? c.decodeIfPresent(Focus.self, forKey: .focus)) ?? .queue
     }
 }
 
@@ -89,12 +90,25 @@ func saveConfig(_ c: Config) throws {
 /// The window to bring forward: the oldest waiting request whose window is up; the rest wait unseen for the lock.
 func frontWaiter(_ ws: [(pid: pid_t, entry: LogEntry)], showing: (pid_t) -> Bool) -> pid_t? { ws.first { showing($0.pid) }?.pid }
 
-/// The shortcut was pressed: the window's process becomes active, and on that the window takes the keyboard.
-func bringWaitingForward() {
+/// The processes with a window on screen: owners only, which needs no permission.
+func windowOwners() -> Set<pid_t> {
     let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-    let onScreen = Set(list.compactMap { $0[kCGWindowOwnerPID as String] as? Int32 })   // owners only: needs no permission
-    guard let pid = frontWaiter(waiters(), showing: onScreen.contains), let app = NSRunningApplication(processIdentifier: pid),
+    return Set(list.compactMap { $0[kCGWindowOwnerPID as String] as? Int32 })
+}
+
+/// The person asked (the shortcut, the menu's Waiting list, the icon): the agent shows its oldest request, or brings
+/// its window forward; with no agent, a one-shot window's process becomes active. On that the window takes the keyboard.
+func bringWaitingForward() {
+    if let agent = askAgentToShow() { return activateWhenShown(agent) }
+    guard let pid = frontWaiter(waiters(), showing: windowOwners().contains), let app = NSRunningApplication(processIdentifier: pid),
           app.activate(options: [.activateIgnoringOtherApps]) else { NSSound.beep(); return }
+}
+
+/// The agent draws its window a moment after it is asked: activated once it is up, for at most a second.
+private func activateWhenShown(_ pid: pid_t, tries: Int = 10) {
+    if windowOwners().contains(pid) { _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateIgnoringOtherApps]); return }
+    guard tries > 0 else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { activateWhenShown(pid, tries: tries - 1) }
 }
 
 /// One system-wide hotkey through Carbon: needs no Accessibility permission.

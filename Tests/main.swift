@@ -21,6 +21,7 @@ if args.count > 3 && args[1] == "swap" {   // starts the rest as its child, then
     execv(args[2], &next)
     exit(1)
 }
+if args.count > 1 && args[1] == "ask" { print(askAgentToShow().map { "agent \($0)" } ?? "no agent"); exit(0) }   // as the menu asks
 if args.count > 1 && args[1] == "nap" { sleep(2); exit(0) }
 if args.count > 1 && args[1] == "meets" {   // resolves its parent at once, asks again after the parent has had time to become another program
     let c = resolveCaller()

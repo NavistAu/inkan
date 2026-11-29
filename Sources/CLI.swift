@@ -5,6 +5,9 @@ enum Fail: Error {
     case `internal`(String), badBlob(String), badRequest(String)
     case cancelled, timeout, unavailable(String)
     case keyInvalid(String), wrongCaller(String)
+    case relayed(String, String)   // the agent's error, its name and detail, passed on as it came
+
+    static let codes: [String: Int32] = ["internal": 1, "bad_blob": 1, "bad_request": 2, "cancelled": 3, "timeout": 3, "unavailable": 3, "key_invalid": 4, "wrong_caller": 4]
 
     var code: Int32 {
         switch self {
@@ -12,6 +15,7 @@ enum Fail: Error {
         case .badRequest: return 2
         case .cancelled, .timeout, .unavailable: return 3
         case .keyInvalid, .wrongCaller: return 4
+        case .relayed(let n, _): return Fail.codes[n] ?? 1
         }
     }
     var name: String {
@@ -24,11 +28,12 @@ enum Fail: Error {
         case .unavailable: return "unavailable"
         case .keyInvalid: return "key_invalid"
         case .wrongCaller: return "wrong_caller"
+        case .relayed(let n, _): return Fail.codes[n] == nil ? "internal" : n
         }
     }
     var detail: String {
         switch self {
-        case .internal(let m), .badBlob(let m), .badRequest(let m), .unavailable(let m), .keyInvalid(let m): return m
+        case .internal(let m), .badBlob(let m), .badRequest(let m), .unavailable(let m), .keyInvalid(let m), .relayed(_, let m): return m
         case .wrongCaller(let by): return "sealed for the build of \(by) that sealed it, and the caller is not that"
         case .cancelled: return "not approved"
         case .timeout: return "no approval in time"
@@ -50,7 +55,7 @@ func readStdin(limit: Int) throws -> Data {
 
 func out(_ d: Data) { FileHandle.standardOutput.write(d) }
 
-private func usage() -> Fail { .badRequest("usage: inkan key new|list|rm ID | seal --label L --class master|secret [--key ID] [--service S --account A --vault V] [--lock] | open") }
+private func usage() -> Fail { .badRequest("usage: inkan key new|list|rm ID | seal --label L --class master|secret [--key ID] [--service S --account A --vault V] [--lock] | open | agent | menu") }
 
 /// Runs one command and returns the exit status. The error goes to stderr as one JSON line.
 func runCLI(_ args: [String]) -> Int32 {
@@ -83,6 +88,7 @@ private func dispatch(_ a: [String]) throws {
     case "seal": try seal(Array(a.dropFirst()))
     case "open": try openCommand()
     case "menu": menuCommand()
+    case "agent": try agentCommand()
     default: throw usage()
     }
 }
