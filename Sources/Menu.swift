@@ -4,6 +4,9 @@ import AppKit
 // say, and what was asked lately. It approves nothing and opens nothing: only a window and a
 // finger do that.
 
+/// The status item's count and its spoken label, as data: nothing beside the icon while nothing waits.
+func statusTitle(waiting n: Int) -> (title: String, label: String) { n > 0 ? ("\(n)", "Inkan, \(n) waiting") : ("", "Inkan") }
+
 /// The menu's lines, as data: tested without a menu bar.
 func menuLines(waiting: [LogEntry], services: [Service], recent: [LogEntry], now: Date = Date()) -> [String?] {
     func when(_ iso: String) -> String {
@@ -30,12 +33,12 @@ func menuLines(waiting: [LogEntry], services: [Service], recent: [LogEntry], now
 }
 
 final class MenuController: NSObject, NSMenuDelegate {
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let menu = NSMenu()
 
     override init() {
         super.init()
-        item.button?.image = NSImage(systemSymbolName: "touchid", accessibilityDescription: "Inkan")
+        item.button?.imagePosition = .imageLeading
         menu.delegate = self
         menu.autoenablesItems = false
         item.menu = menu
@@ -43,11 +46,16 @@ final class MenuController: NSObject, NSMenuDelegate {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refreshIcon() }
     }
 
-    /// The icon turns orange while something waits.
+    /// The icon turns orange while something waits, with the count beside it in the menu bar's own text colour.
     func refreshIcon() {
-        let busy = !waiting().isEmpty
-        item.button?.setAccessibilityLabel(busy ? "Inkan: a request is waiting" : "Inkan")
-        item.button?.contentTintColor = busy ? .systemOrange : nil
+        let n = waiting().count, t = statusTitle(waiting: n)
+        guard let button = item.button, button.title != t.title || button.image == nil else { return }
+        var image = NSImage(systemSymbolName: "touchid", accessibilityDescription: nil)
+        if n > 0 { image = image?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.systemOrange])) }
+        image?.isTemplate = n == 0   // a template follows a light or dark menu bar; the orange one is the same on both
+        button.image = image
+        button.title = t.title
+        button.setAccessibilityLabel(t.label)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

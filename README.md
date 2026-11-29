@@ -61,8 +61,8 @@ Also `log.jsonl` (each request a window showed, and its outcome: names only, nev
 ## The menu
 
 `inkan menu`, started at login (`contrib/au.com.navist.inkan.menu.plist`), puts Inkan in the menu bar: what
-is waiting (the icon turns orange), what each service says of itself, and the last requests. It approves
-nothing. A service lists itself with a socket in `providers/` that answers `{"req":{"op":"status"}}` with one
+is waiting (the icon turns orange, with the count beside it), what each service says of itself, and the last
+requests. It approves nothing. A service lists itself with a socket in `providers/` that answers `{"req":{"op":"status"}}` with one
 line, `{"out":"<a few words>"}`.
 
 ## The window

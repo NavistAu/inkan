@@ -164,6 +164,11 @@ func registerMenuTests() {
         unqueue()
         check(waiting().isEmpty, "unqueued")
     }
+    test("menu: the count beside the icon, and its label") {
+        check(statusTitle(waiting: 0) == ("", "Inkan"), "none: nothing extra")
+        check(statusTitle(waiting: 1) == ("1", "Inkan, 1 waiting"), "one")
+        check(statusTitle(waiting: 2) == ("2", "Inkan, 2 waiting"), "two")
+    }
     test("menu: the lines it shows") {
         let now = ISO8601DateFormatter().date(from: "2026-11-27T01:00:00Z")!
         let r = [LogEntry(time: "2026-11-27T00:34:00Z", who: "demo-app-21", verb: "write", what: ["Private › github · password", "Private › npm"], outcome: "approved")]
