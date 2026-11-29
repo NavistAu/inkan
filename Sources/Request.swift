@@ -10,9 +10,11 @@ let maxCommand = 32
 let maxBlobs = 32
 let maxRawString = 4096
 let verbs = ["read", "write", "sign", "decrypt", "create", "delete", "move"]   // write: an edit of an item that exists
+let writeKinds = ["create", "write", "delete", "move"]   // the verbs that change something, in the order they are said
 
 struct Item: Equatable {
     var account: String, vault: String, item: String, field: String
+    var verb: String? = nil   // in a batch of writes, this item's own kind; nil takes the request's
 }
 
 struct Use: Equatable {
@@ -76,10 +78,16 @@ func parseRequest(_ data: Data) throws -> Request {
         guard let arr = raw as? [Any] else { throw bad("items must be an array") }
         guard arr.count <= maxItems else { throw bad("at most \(maxItems) items") }
         for (i, el) in arr.enumerated() {
-            let d = try object(el, "items[\(i)]", allowed: ["account", "vault", "item", "field"])
-            let item = Item(account: clean(try string(d, "account") ?? ""), vault: clean(try string(d, "vault", required: true)!),
+            let d = try object(el, "items[\(i)]", allowed: ["account", "vault", "item", "field", "verb"])
+            var item = Item(account: clean(try string(d, "account") ?? ""), vault: clean(try string(d, "vault", required: true)!),
                             item: clean(try string(d, "item", required: true)!), field: clean(try string(d, "field") ?? ""))
             if item.vault.isEmpty || item.item.isEmpty { throw bad("items[\(i)] needs a vault and an item") }
+            // A batch of writes may say each item's kind; a read, a signature or a decryption has no kinds to mix.
+            if let v = try string(d, "verb") {
+                guard writeKinds.contains(verb) else { throw bad("items[\(i)].verb is only for a write, not a \(verb)") }
+                guard writeKinds.contains(v) else { throw bad("items[\(i)].verb must be one of \(writeKinds.joined(separator: ", "))") }
+                item.verb = v
+            }
             items.append(item)
         }
     }

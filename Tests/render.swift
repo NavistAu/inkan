@@ -23,7 +23,7 @@ private func use(_ items: [Item], everything: Bool = false, forName: String? = "
     Use(verb: verb, service: "1Password", items: items, everything: everything, forName: forName, command: command, reason: reason)
 }
 
-private func i(_ account: String, _ vault: String, _ item: String, _ field: String) -> Item { Item(account: account, vault: vault, item: item, field: field) }
+private func i(_ account: String, _ vault: String, _ item: String, _ field: String, _ verb: String? = nil) -> Item { Item(account: account, vault: vault, item: item, field: field, verb: verb) }
 
 private let master = theHeader
 
@@ -101,6 +101,17 @@ func scenarios() -> [Scenario] {
         s("36-reason-at-cap", use([i(my, "Infra", "neon-prod", "connection-string")], forName: "psql", reason: "run the\n migration   that adds the audit table to production, after the dry run on staging passed; then check row counts against the backup and report back to the user before anything else"), agent, known),
         s("37-reason-no-agent", use([i(my, "Private", "hitsu-test", "password")], reason: "check the new key before the release"), caller(), known),
         s("38-reason-tall-tree", use([i(my, "Infra", "cloudflare-api", "token")], forName: "terraform", reason: "terraform plan for the staging DNS change"), agent, known),
+        // A batch, as ffsop sends a shuhi transaction: one write, each item its own kind. A move is two rows.
+        s("40-batch-mixed-one-vault", use([i(my, "Private", "ci-deploy-token", "set token", "create"), i(my, "Private", "release-signing", "set password", "create"),
+                                           i(my, "Private", "hitsu-test", "set password", "write"), i(my, "Private", "npm-publish-old", "delete the item", "delete"),
+                                           i(my, "Private", "staging-db", "move to Infra", "move"), i(my, "Infra", "staging-db", "move here from Private", "move")],
+                                          forName: "ffsop", verb: "write"), caller(), known),
+        s("41-batch-mixed-two-vaults", use([i(my, "Infra", "ci-deploy-token", "set token", "create"), i(my, "Private", "release-signing", "set password", "create"),
+                                            i(my, "Infra", "cloudflare-api", "set token", "write"), i(my, "Private", "npm-publish-old", "delete the item", "delete"),
+                                            i(my, "Private", "staging-db", "move to Infra", "move"), i(my, "Infra", "staging-db", "move here from Private", "move")],
+                                           forName: "ffsop", verb: "write"), caller(), known),
+        s("42-batch-three-deletes", use([i(my, "Private", "npm-publish-old", "delete the item", "delete"), i(my, "Private", "pypi-2024", "delete the item", "delete"),
+                                         i(my, "Private", "hitsu-test", "delete password", "delete")], forName: "ffsop", verb: "write"), caller(), known),
         s("39-reason-short-tree", use([i(my, "Private", "hitsu-test", "password")], forName: nil, reason: "rotate the test key"), caller(chain: [("Ghostty", false), ("ffsop", false)]), known),
     ]
 }

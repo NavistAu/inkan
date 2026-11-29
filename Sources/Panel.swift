@@ -280,21 +280,24 @@ final class PanelView: FillView {
             line(VaultIcon((try? dataDir()).flatMap { vaultPicture(g.service, g.vault, in: $0) }, size: size), g.vault, nil, indent: indent, y: y, in: v, width: width,
                  pad: v === content ? 8 : rowPad)
         }
-        // A written item: its kind's symbol on its kind's colour, and what changes in that colour.
-        let kind = Palette.write(model.verb)
-        func itemIcon(_ size: CGFloat) -> NSView {
+        // A written item: its kind's symbol on its kind's colour, and what changes in that colour. In a batch each row
+        // is its own kind.
+        func itemIcon(_ r: ItemRow, _ size: CGFloat) -> NSView {
+            let kind = Palette.write(model.kind(r))
             let v = iconView(app: nil, symbol: model.everything ? "asterisk" : kind?.symbol ?? "key.fill",
                              color: model.everything ? Palette.deny : kind?.fill ?? Palette.ns(0x12151B), size: size)
             v.identifier = contentIcon
             return v
         }
-        let fieldColour = kind?.text ?? Palette.field
-        // The raised box is what one touch releases: the item, or all of them.
+        func fieldColour(_ r: ItemRow) -> NSColor { Palette.write(model.kind(r))?.text ?? Palette.field }
+        // The raised box is what one touch releases: the item, or all of them. Its outline is the one kind all its rows
+        // are; a mix has none, as a read has: a single kind's colour would call every row that kind, and the rows say theirs.
+        let one = model.kinds.count == 1 ? Palette.write(model.kinds[0]) : nil
         let box = FillView()
         box.fill = Palette.raised
         box.radius = 12
-        box.border = model.everything ? Palette.red : kind?.text
-        box.borderWidth = model.everything || kind != nil ? 2 : 1
+        box.border = model.everything ? Palette.red : one?.text
+        box.borderWidth = model.everything || one != nil ? 2 : 1
         box.setAccessibilityElement(false)
         let sensor = error == nil ? glyph.width + 14 : 0
         var h: CGFloat = 0
@@ -303,10 +306,10 @@ final class PanelView: FillView {
             if !g.vault.isEmpty { y = vaultLine(g, g.service.isEmpty ? 0 : 1, y, in: content, w) }
             let s = size, x: CGFloat = 16 + (g.vault.isEmpty ? 30 : 60), tx = x + s + 14, tw = w - tx - 14 - sensor
             var parts = [wrapped(attr(r.item, ui(24, .bold), Palette.text), x: tx, y: 0, width: tw)]
-            if !r.field.isEmpty { parts.append(wrapped(attr(r.field, ui(18), fieldColour), x: tx, y: 0, width: tw, limit: 120)) }
+            if !r.field.isEmpty { parts.append(wrapped(attr(r.field, ui(18), fieldColour(r)), x: tx, y: 0, width: tw, limit: 120)) }
             let th = parts.reduce(0) { $0 + $1.frame.height }
             h = max(100, th + 28)
-            let icon = itemIcon(s)
+            let icon = itemIcon(r, s)
             icon.frame.origin = NSPoint(x: x, y: (h - s) / 2)
             box.addSubview(icon)
             var ty = (h - th) / 2
@@ -321,7 +324,7 @@ final class PanelView: FillView {
             var dy: CGFloat = 0, last: [String] = []
             for (n, g) in model.groups.enumerated() {
                 // A move is one item going from one vault to the other: the same space, no rule between.
-                if n > 0, model.verb == "move" { dy += 13 } else if n > 0 {
+                if n > 0, model.kinds == ["move"] { dy += 13 } else if n > 0 {
                     let rule = FillView(frame: NSRect(x: 16, y: dy + 6, width: lw - 16, height: 1))
                     rule.fill = Palette.line
                     rule.borderWidth = 0
@@ -335,10 +338,10 @@ final class PanelView: FillView {
                 for r in g.rows {
                     let s = size, x: CGFloat = g.vault.isEmpty ? 16 : 62, tx = x + s + 12
                     let a = attr(r.item, ui(18, .bold), Palette.text)
-                    if !r.field.isEmpty { a.append(attr("  " + r.field, ui(16), fieldColour)) }
+                    if !r.field.isEmpty { a.append(attr("  " + r.field, ui(16), fieldColour(r))) }
                     let t = wrapped(a, x: tx, y: 0, width: lw - tx, limit: scrolls ? .greatestFiniteMagnitude : maxTextHeight)
                     let rh = max(s + 2 * rowPad, t.frame.height + 10)
-                    let icon = itemIcon(s)
+                    let icon = itemIcon(r, s)
                     icon.frame.origin = NSPoint(x: x, y: dy + (rh - s) / 2)
                     t.frame.origin.y = dy + (rh - t.frame.height) / 2
                     doc.addSubview(icon)

@@ -134,6 +134,7 @@ private func requestObject(_ r: Rng) -> [String: Any] {
             var d: [String: Any] = ["vault": field(r, nasty(r)), "item": field(r, nasty(r, upTo: 90))]
             if r.chance(60) { d["account"] = field(r, nasty(r)) }
             if r.chance(60) { d["field"] = field(r, nasty(r)) }
+            if r.chance(20) { d["verb"] = field(r, r.pick(verbs + ["", "Move"])) }
             if r.chance(3) { d["surprise"] = 1 }
             return d
         })
@@ -218,7 +219,10 @@ private func fuzzRequest(_ r: Rng) {
     for i in u.items {
         for (n, v) in [("account", i.account), ("vault", i.vault), ("item", i.item), ("field", i.field)] { expectSafe(v, "item \(n)") }
         expect(!i.vault.isEmpty && !i.item.isEmpty, "empty vault or item accepted")
+        expect(i.verb == nil || (writeKinds.contains(i.verb!) && writeKinds.contains(u.verb)), "an item's verb \(i.verb ?? "") on a \(u.verb)")
     }
+    let rawVerbs = (raw["items"] as? [Any] ?? []).map { ($0 as? [String: Any])?["verb"] as? String }
+    expect(u.items.map(\.verb) == rawVerbs, "an item's verb changed or dropped")
     for c in u.command { expectSafe(c, "command word") }
     expectSafe(u.service, "service")
     expectSafe(u.forName, "for")

@@ -24,6 +24,7 @@ struct TreeRow: Equatable {
 struct ItemRow: Equatable {
     var item: String
     var field: String
+    var kind: String? = nil   // its own kind of write in a mixed batch; nil is the request's verb
 }
 
 struct Group: Equatable {
@@ -45,6 +46,9 @@ struct PanelModel {
     var reason: String? = nil   // the agent's word, cleaned and cut; not Inkan's
     var speaker = 0             // the tree row the reason is from: the agent, or the program it is for, or the caller
     var writes: Bool { !["read", "sign", "decrypt"].contains(verb) }   // create, write (an edit), delete, move
+    func kind(_ r: ItemRow) -> String { r.kind ?? verb }
+    /// The kinds the rows are, in the order of `verbs`: one, unless a batch of writes mixes them.
+    var kinds: [String] { let ks = Set(groups.flatMap { $0.rows.map(kind) }); return verbs.filter(ks.contains) }
 }
 
 let broadThreshold = 5
@@ -93,10 +97,10 @@ func groups(_ use: Use) -> [Group] {
     var out: [Group] = []
     for i in use.items {
         let g = Group(service: use.service ?? "", account: manyAccounts ? i.account : "", vault: i.vault, rows: [])
-        let row = ItemRow(item: i.item, field: i.field)
+        let row = ItemRow(item: i.item, field: i.field, kind: i.verb == use.verb ? nil : i.verb)
         guard let ix = out.firstIndex(where: { $0.place == g.place }) else { out.append(g); out[out.count - 1].rows = [row]; continue }
         // An item's fields go on its one row.
-        if let k = out[ix].rows.firstIndex(where: { $0.item == row.item && !$0.field.isEmpty && !row.field.isEmpty }) { out[ix].rows[k].field += ", " + row.field }
+        if let k = out[ix].rows.firstIndex(where: { $0.item == row.item && $0.kind == row.kind && !$0.field.isEmpty && !row.field.isEmpty }) { out[ix].rows[k].field += ", " + row.field }
         else { out[ix].rows.append(row) }
     }
     return out
@@ -165,17 +169,37 @@ func panelModel(headers: [Header], use: Use?, caller: Caller, status: CallerStat
     let heading = flags.filter { $0.level == .broad }.map(\.word).joined(separator: ", ")
     func words(_ parts: [String?]) -> String { parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ") }
     let who: [String] = rows.map { words([$0.name, $0.session, $0.place, $0.tag]) }
-    let what: [String] = gs.map { g in
-        let items: [String] = g.rows.map { words([$0.item, $0.field]) }
-        return ([items.joined(separator: ", ")] + [g.vault, g.account, g.service].filter { !$0.isEmpty }.map { "in " + $0 }).joined(separator: ", ")
+    func what(_ gs: [Group]) -> String {
+        gs.map { g in
+            let items: [String] = g.rows.map { words([$0.item, $0.field]) }
+            return ([items.joined(separator: ", ")] + [g.vault, g.account, g.service].filter { !$0.isEmpty }.map { "in " + $0 }).joined(separator: ", ")
+        }.joined(separator: "; ")
     }
     let reason = use?.reason.flatMap(cleanReason)
     let verb = use.map { verbs.contains($0.verb) ? $0.verb : "write" } ?? "read"   // a verb not known is treated as the strongest
+    var model = PanelModel(level: level, tree: rows, heading: heading.isEmpty ? nil : heading, groups: gs, everything: everything, verb: verb, spoken: "", reason: reason,
+                           speaker: rows.lastIndex { $0.strong && $0.session != nil } ?? rows.lastIndex { $0.strong } ?? rows.count - 1)
     // The request first: what VoiceOver reads when the window opens.
     let asker = use?.forName.map { clean($0) } ?? rows.last { $0.strong }?.session ?? caller.name
     let warnings = flags.map { "Warning: " + ($0.level == .full && $0.word != "everything" ? caller.name + ", " : "") + $0.word + ". " }.joined()
     let count = gs.reduce(0) { $0 + $1.rows.count }
     let secrets = everything ? "" : (count == 1 ? "a secret: " : "\(count) secrets: ")
-    let spoken = warnings + asker + " asks to " + verb + " " + secrets + what.joined(separator: "; ") + "." + (reason.map { " Its reason: “" + $0 + "”." } ?? "") + " Use Touch ID to allow. Press Escape to deny. Asked through " + who.joined(separator: ", then ") + "."
-    return PanelModel(level: level, tree: rows, heading: heading.isEmpty ? nil : heading, groups: gs, everything: everything, verb: verb, spoken: spoken, reason: reason, speaker: rows.lastIndex { $0.strong && $0.session != nil } ?? rows.lastIndex { $0.strong } ?? rows.count - 1)
+    // Said as the rows' kind: a batch of deletes sent as one write is a delete.
+    var asks = (model.kinds.count == 1 ? model.kinds[0] : verb) + " " + secrets + what(gs) + "."
+    if model.kinds.count > 1 {
+        // A mixed batch, by kind: how many of each, then each kind's items. A move's two rows are one item moved.
+        let parts: [(kind: String, n: Int, what: String)] = model.kinds.map { k in
+            let of = gs.map { g in Group(service: g.service, account: g.account, vault: g.vault, rows: g.rows.filter { model.kind($0) == k }) }.filter { !$0.rows.isEmpty }
+            let rs = of.flatMap(\.rows)
+            return (k, k == "move" ? Set(rs.map(\.item)).count : rs.count, what(of))
+        }
+        let counts: [String] = parts.enumerated().map { n, p in
+            let noun = n > 0 ? "" : p.n == 1 ? " item" : " items"
+            return "\(p.kind) \(p.n)\(noun)"
+        }
+        let lists: [String] = parts.map { p in p.kind.prefix(1).uppercased() + p.kind.dropFirst() + ": " + p.what + "." }
+        asks = counts.joined(separator: ", ") + ". " + lists.joined(separator: " ")
+    }
+    model.spoken = warnings + asker + " asks to " + asks + (reason.map { " Its reason: “" + $0 + "”." } ?? "") + " Use Touch ID to allow. Press Escape to deny. Asked through " + who.joined(separator: ", then ") + "."
+    return model
 }

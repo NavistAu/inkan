@@ -157,6 +157,30 @@ func registerRequestTests() {
         check(fails("bad_request") { try req(#"{"v":1,"blob":"\#(goodBlob)","use":{"verb":"read","service":"\#(huge)"}}"#) }, "huge string")
         check(fails("bad_request") { try parseRequest(Data(count: maxStdin + 1)) }, "huge request")
     }
+    test("a batch of writes: each item may say its own kind, and one without takes the request's") {
+        let items = #"[{"vault":"P","item":"a","verb":"create"},{"vault":"P","item":"b","verb":"write"},{"vault":"P","item":"c","verb":"delete"},"#
+            + #"{"vault":"P","item":"d","verb":"move"},{"vault":"I","item":"d","verb":"move"},{"vault":"P","item":"e"}]"#
+        for verb in writeKinds {
+            let u = try req(#"{"v":1,"blob":"\#(goodBlob)","use":{"verb":"\#(verb)","items":\#(items)}}"#).use!
+            check(u.items.map(\.verb) == ["create", "write", "delete", "move", "move", nil], "\(verb): \(u.items.map(\.verb))")
+            let m = panelModel(headers: [theHeader], use: u, caller: fakeCaller(), status: known)
+            check(m.kind(m.groups[0].rows.last!) == verb, "\(verb): an item without a verb is the request's")
+        }
+        let plain = try req(#"{"v":1,"blob":"\#(goodBlob)","use":{"verb":"read","items":[{"vault":"P","item":"a"}]}}"#).use!
+        check(plain.items[0].verb == nil, "no verb, none kept")
+    }
+    test("an item's verb is refused on a read, a signature or a decryption, and when it is not a kind of write") {
+        for verb in ["read", "sign", "decrypt"] {
+            for v in writeKinds {
+                let j = #"{"v":1,"blob":"\#(goodBlob)","use":{"verb":"\#(verb)","items":[{"vault":"P","item":"a","verb":"\#(v)"}]}}"#
+                check(fails("bad_request") { try req(j) }, "accepted \(j)")
+            }
+        }
+        for v in [#""read""#, #""sign""#, #""erase""#, #""""#, #""Create""#, "1", "true", "null", #"["create"]"#] {
+            let j = #"{"v":1,"blob":"\#(goodBlob)","use":{"verb":"write","items":[{"vault":"P","item":"a","verb":\#(v)}]}}"#
+            check(fails("bad_request") { try req(j) }, "accepted \(j)")
+        }
+    }
     test("strings are cleaned and cut") {
         let long = String(repeating: "z", count: 200)
         let r = try req(#"{"v":1,"blob":"\#(goodBlob)","use":{"verb":"read","service":"One‮Pass","for":"\#(long)","items":[{"vault":"Pri\nvate","item":"\#(long)"}]}}"#)
@@ -458,6 +482,13 @@ func registerDecideTests() {
             let e = panelModel(headers: [theHeader], use: u, caller: fakeCaller(), status: known)
             check(e.everything && e.level == .full && e.groups == [Group(service: theHeader.label, account: "", vault: "", rows: [ItemRow(item: "Everything", field: "")])], "everything: \(e.groups)")
         }
+        // Kinds: a row keeps its own only where it differs from the request's, and an item's fields join only within a kind.
+        var w = use([Item(account: "", vault: "P", item: "a", field: "set password", verb: "write"), Item(account: "", vault: "P", item: "a", field: "set token"),
+                     Item(account: "", vault: "P", item: "a", field: "delete note", verb: "delete")])
+        w.verb = "write"
+        let k = panelModel(headers: [theHeader], use: w, caller: fakeCaller(), status: known)
+        check(k.groups[0].rows == [ItemRow(item: "a", field: "set password, set token"), ItemRow(item: "a", field: "delete note", kind: "delete")], "\(k.groups[0].rows)")
+        check(k.kinds == ["write", "delete"], "\(k.kinds)")
         let many = panelModel(headers: [theHeader], use: use((1...7).map { item($0) }), caller: fakeCaller(), status: known)
         check(many.heading == "7 secrets", "\(String(describing: many.heading))")
     }
@@ -572,6 +603,64 @@ func registerPromptTests() {
         let moved = panel(model("move", two)), readTwo = panel(model("read", two))
         check(rules(moved) == 0 && rules(readTwo) == 1, "no rule in a move: \(rules(moved)), \(rules(readTwo))")
         check(moved.frame.height == readTwo.frame.height, "a move is the size of a read")
+    }
+    test("a batch: each row is drawn in its own kind; the outline is the one kind, or none for a mix") {
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        func onScreen(_ v: NSView) -> CGFloat { v.convert(NSPoint.zero, to: nil).y }
+        func batch(_ kinds: [String], verb: String = "write") -> PanelView {
+            var u = use(kinds.enumerated().map { n, k in Item(account: "", vault: "Private", item: "item\(n)", field: "f\(n)", verb: k) })
+            u.verb = verb
+            let p = PanelView(model: panelModel(headers: [theHeader], use: u, caller: fakeCaller(), status: known), authView: NSView(), target: nil, cancel: nil)
+            let w = NSWindow(contentRect: p.frame, styleMask: [], backing: .buffered, defer: true)
+            w.contentView = p
+            return p
+        }
+        let mix = ["create", "write", "delete", "move", "create"]
+        let p = batch(mix)
+        // The tiles, top to bottom: each its row's kind.
+        let tiles = all(p).compactMap { $0 as? FillView }.filter { $0.identifier == contentIcon && $0.frame.width == 32 && $0.fill != nil }
+            .sorted { onScreen($0) > onScreen($1) }
+        let fills = tiles.compactMap { t in writeKinds.first { Palette.write($0)!.fill == t.fill } }
+        check(fills == mix, "tiles: \(fills)")
+        // Each row's field text in its kind's colour.
+        for (n, k) in mix.enumerated() {
+            let t = all(p).compactMap { $0 as? NSTextField }.first { $0.stringValue.hasSuffix("f\(n)") }
+            let a = t?.attributedStringValue
+            let colour = a.flatMap { $0.attribute(.foregroundColor, at: $0.length - 1, effectiveRange: nil) as? NSColor }
+            check(colour == Palette.write(k)!.text, "row \(n) field in \(k)'s colour")
+        }
+        let boxes = all(p).compactMap { $0 as? FillView }.filter { $0.fill == Palette.raised }
+        check(boxes.count == 1 && boxes[0].border == nil && boxes[0].borderWidth == 1, "a mix has no outline, as a read")
+        // One kind: its outline, whatever the request's verb; and the size of the same rows with no item verbs.
+        for k in writeKinds {
+            let one = batch([k, k, k])
+            let box = all(one).compactMap { $0 as? FillView }.first { $0.fill == Palette.raised }
+            check(box?.border == Palette.write(k)!.text && box?.borderWidth == 2, "three \(k)s are outlined in \(k)")
+            check(one.frame.size == batch([k, k, k].map { _ in "write" }).frame.size, "\(k): a batch is the size of the plain list")
+        }
+        check(p.frame.size == batch(Array(repeating: "write", count: 5)).frame.size, "a mix is the size of a plain list")
+        // A move among other kinds keeps the rule between vaults; a batch of only moves has none.
+        func rules(_ v: NSView) -> Int { all(v).filter { $0.frame.height == 1 && ($0 as? FillView)?.fill == Palette.line }.count }
+        func two(_ ks: [String]) -> PanelView {
+            var u = use([Item(account: "", vault: "Private", item: "a", field: "move to Infra", verb: ks[0]), Item(account: "", vault: "Infra", item: "a", field: "move here", verb: ks[1])])
+            u.verb = "write"
+            return PanelView(model: panelModel(headers: [theHeader], use: u, caller: fakeCaller(), status: known), authView: NSView(), target: nil, cancel: nil)
+        }
+        check(rules(two(["move", "move"])) == 0 && rules(two(["move", "create"])) == 1, "rules: \(rules(two(["move", "move"]))), \(rules(two(["move", "create"])))")
+    }
+    test("a batch is said by kind: how many of each, then each kind's items; a move's two rows are one") {
+        var u = use([Item(account: "", vault: "Private", item: "new-a", field: "set token", verb: "create"), Item(account: "", vault: "Private", item: "new-b", field: "set password", verb: "create"),
+                     Item(account: "", vault: "Private", item: "old", field: "delete the item", verb: "delete"),
+                     Item(account: "", vault: "Private", item: "db", field: "move to Infra", verb: "move"), Item(account: "", vault: "Infra", item: "db", field: "move here from Private", verb: "move")])
+        u.verb = "write"
+        let s = panelModel(headers: [theHeader], use: u, caller: fakeCaller(), status: known).spoken
+        let want = "hitsu asks to create 2 items, delete 1, move 1. Create: new-a set token, new-b set password, in Private, in 1Password. Delete: old delete the item, in Private, in 1Password. "
+            + "Move: db move to Infra, in Private, in 1Password; db move here from Private, in Infra, in 1Password. Use Touch ID to allow."
+        check(s.contains(want), s)
+        // One kind, by item or by request: said as before.
+        u.items = u.items.map { var i = $0; i.verb = "delete"; return i }
+        let one = panelModel(headers: [theHeader], use: u, caller: fakeCaller(), status: known)
+        check(one.kinds == ["delete"] && one.spoken.contains("hitsu asks to delete 5 secrets: new-a set token, new-b set password, old delete the item, db move to Infra, in Private"), one.spoken)
     }
     test("a countdown stands in for the sensor until it works, and not on an error") {
         let sc = scenarios()[0]
