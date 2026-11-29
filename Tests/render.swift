@@ -99,6 +99,9 @@ func scenarios() -> [Scenario] {
         s("34-read-reason", use([i(my, "Infra", "cloudflare-api", "token")], forName: "terraform", reason: "terraform plan for the staging DNS change"), agent, known),
         s("35-create-reason", use([i(my, "Private", "ci-deploy-token", "set token")], forName: "ffsop", verb: "create", reason: "store the new CI deploy token from GitHub so the release job can use it"), agent, known),
         s("36-reason-at-cap", use([i(my, "Infra", "neon-prod", "connection-string")], forName: "psql", reason: "run the\n migration   that adds the audit table to production, after the dry run on staging passed; then check row counts against the backup and report back to the user before anything else"), agent, known),
+        s("37-reason-no-agent", use([i(my, "Private", "hitsu-test", "password")], reason: "check the new key before the release"), caller(), known),
+        s("38-reason-tall-tree", use([i(my, "Infra", "cloudflare-api", "token")], forName: "terraform", reason: "terraform plan for the staging DNS change"), agent, known),
+        s("39-reason-short-tree", use([i(my, "Private", "hitsu-test", "password")], forName: nil, reason: "rotate the test key"), caller(chain: [("Ghostty", false), ("ffsop", false)]), known),
     ]
 }
 
@@ -116,7 +119,7 @@ private final class Glyph: FillView {
 
 func renderPNG(_ s: Scenario, dark: Bool) -> Data {
     Palette.increaseContrastOverride = s.contrast
-    let panel = PanelView(model: s.model, authView: Glyph(frame: NSRect(x: 0, y: 0, width: 64, height: 64)), target: nil, cancel: nil, error: s.error, treeOpen: s.name.hasPrefix("24-"))
+    let panel = PanelView(model: s.model, authView: Glyph(frame: NSRect(x: 0, y: 0, width: 64, height: 64)), target: nil, cancel: nil, error: s.error, treeOpen: s.name.hasPrefix("24-") || s.name.hasPrefix("38-"))
     if s.name.hasPrefix("02-") { panel.countdown = 0.4 }
     if s.name.hasPrefix("08-") { panel.arming = 1.1 }
     let margin: CGFloat = 24

@@ -61,6 +61,46 @@ func registerMenuTests() {
         let raw = String(decoding: (try? Data(contentsOf: try logFile())) ?? Data(), as: UTF8.self)
         check(!raw.isEmpty && !raw.contains("rotating") && !raw.contains("reason"), "never logged: \(raw)")
     }
+    test("the reason's bar is in the speaker's colour, deepened to 7:1, with a tail level with its row") {
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        // The clamp: every hue, saturation and brightness comes out with white on it at 7:1, or as the slate.
+        for h in stride(from: 0.0, to: 1.0, by: 1.0 / 72) { for sat in [0.2, 0.5, 1.0] { for b in [0.2, 0.6, 1.0] {
+            let out = Palette.speech(NSColor(colorSpace: .sRGB, hue: h, saturation: sat, brightness: b, alpha: 1))
+            check(out === Palette.reason || Palette.ratio(0xFFFFFF, Palette.hex(out)) >= 7, "h \(h) s \(sat) b \(b): \(Palette.ratio(0xFFFFFF, Palette.hex(out)))")
+        } } }
+        for n in ["hitsu", "ffsop", "shuhi", "terraform", "task", "zsh"] { check(Palette.ratio(0xFFFFFF, Palette.hex(Palette.speech(tileColor(n)))) >= 7, "tile \(n)") }
+        check(Palette.speech(nil) === Palette.reason && Palette.speech(.gray) === Palette.reason, "no colour, or grey: the slate")
+
+        let u = Use(verb: "read", service: "1Password", items: [Item(account: "", vault: "Private", item: "github", field: "")], everything: false, forName: nil, command: [], reason: "why")
+        var agent = fakeCaller()
+        agent.chain = [ChainLink(name: "Terminal", path: "/x/Terminal", interpreter: false), ChainLink(name: "zsh", path: "/bin/zsh", interpreter: true),
+                       ChainLink(name: "claude", path: "/x/claude", interpreter: false, session: "demo-app-21"), ChainLink(name: "task", path: "/x/task", interpreter: false),
+                       ChainLink(name: "ffsop", path: agent.path!, interpreter: false)]
+        var short = fakeCaller()
+        short.chain = [ChainLink(name: "Terminal", path: "/x/Terminal", interpreter: false), ChainLink(name: "ffsop", path: short.path!, interpreter: false)]
+        var named = u
+        named.forName = "hitsu"
+        for (what, c, use, status, open) in [("agent", agent, u, known, false), ("agent, tree open", agent, u, known, true), ("short", short, u, known, false),
+                                             ("for a program", short, named, known, false), ("flagged caller", short, u, CallerStatus.new, false)] {
+            let m = panelModel(headers: [theHeader], use: use, caller: c, status: status)
+            let p = PanelView(model: m, authView: NSView(), target: nil, cancel: nil, treeOpen: open)
+            let row = m.tree[m.speaker]
+            check(row.strong || m.speaker == m.tree.count - 1, "\(what): speaks from \(row.name)")
+            guard let tree = all(p).compactMap({ $0 as? TreeView }).first, let centre = tree.speakerCentre,
+                  let tail = all(p).compactMap({ $0 as? SpeechTail }).first, let bar = all(p).compactMap({ $0 as? ReasonBar }).first else { check(false, "\(what): parts"); continue }
+            check(!tail.isHidden && abs(tail.frame.midY - (tree.frame.minY + centre)) < 0.5 && tail.frame.maxX == sideWidth, "\(what): tail level with the row")
+            check(tail.fill === bar.fill, "\(what): the tail is the bar's colour")
+            let colour = bar.fill!
+            check(colour === Palette.reason || Palette.ratio(0xFFFFFF, Palette.hex(colour)) >= 7, "\(what): 7:1")
+            if row.tag != nil { check(colour === Palette.reason, "\(what): a flagged row is never red, it is the slate") }
+            if what == "for a program" { check(Palette.hex(colour) == Palette.hex(Palette.speech(tileColor("hitsu"))), "\(what): hitsu's colour") }
+        }
+        check(panelModel(headers: [theHeader], use: u, caller: agent, status: known).tree[panelModel(headers: [theHeader], use: u, caller: agent, status: known).speaker].session == "demo-app-21", "the agent speaks")
+        var none = u
+        none.reason = nil
+        let quiet = PanelView(model: panelModel(headers: [theHeader], use: none, caller: agent, status: known), authView: NSView(), target: nil, cancel: nil)
+        check(!all(quiet).contains { $0 is SpeechTail || $0 is ReasonBar }, "no reason: no bar, no tail")
+    }
     test("menu: the log keeps its tail when it grows") {
         _ = freshDir()
         let e = LogEntry(time: "2026-01-01T00:00:00Z", who: String(repeating: "w", count: 600), verb: "read", what: ["x"], outcome: "approved")

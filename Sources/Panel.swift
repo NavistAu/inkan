@@ -111,9 +111,9 @@ final class ArmRing: FlippedView {
 /// The agent's reason, across the top as DENY is across the bottom: its words, the full width. Only ever its
 /// word: the tree says who asks, and the bar says nothing of Inkan's.
 final class ReasonBar: FillView {
-    init(_ reason: String) {
+    init(_ reason: String, colour: NSColor) {
         super.init(frame: NSRect(x: 0, y: 0, width: panelWidth, height: denyHeight))
-        fill = Palette.reason
+        fill = colour
         borderWidth = 0
         setAccessibilityElement(false)   // the spoken sentence says it
         // At most three lines: wrapped() cuts the middle of anything taller, so DENY stays on the screen.
@@ -123,6 +123,22 @@ final class ReasonBar: FillView {
         addSubview(text)
     }
     required init?(coder: NSCoder) { fatalError() }
+}
+
+/// The bar's tail: a small triangle on the side's edge, in the bar's colour, pointing at the one who says it.
+final class SpeechTail: FlippedView {
+    var fill: NSColor = Palette.reason { didSet { needsDisplay = true } }
+    override init(frame: NSRect) { super.init(frame: frame); setAccessibilityElement(false) }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirty: NSRect) {
+        let p = NSBezierPath()
+        p.move(to: NSPoint(x: bounds.maxX, y: 0))
+        p.line(to: NSPoint(x: 0, y: bounds.midY))
+        p.line(to: NSPoint(x: bounds.maxX, y: bounds.maxY))
+        p.close()
+        fill.setFill()
+        p.fill()
+    }
 }
 
 struct ErrorState {
@@ -140,6 +156,7 @@ final class PanelView: FillView {
     private let content = FlippedView()
     private var contentHeight: CGFloat = 0
     private let reasonBar: ReasonBar?
+    private let tail = SpeechTail(frame: NSRect(x: 0, y: 0, width: 12, height: 24))
     /// Called when the tree opened or closed and the panel has a new height.
     var onResize: (() -> Void)?
 
@@ -159,8 +176,10 @@ final class PanelView: FillView {
         cancelButton = DenyBar(title: error == nil ? "DENY" : "CLOSE", target: target, action: cancel)
         auth = authView
         request = RequestView(error.map { "\($0.short). \($0.fix)" } ?? model.spoken)
-        tree = TreeView(model.tree, width: sideWidth - 36, allOpen: treeOpen)
-        reasonBar = model.reason.map(ReasonBar.init)
+        tree = TreeView(model.tree, width: sideWidth - 36, allOpen: treeOpen, speaker: model.reason == nil ? nil : model.speaker)
+        let speech = Palette.speech(tree.speakerColour)
+        reasonBar = model.reason.map { ReasonBar($0, colour: speech) }
+        tail.fill = speech
         super.init(frame: .zero)
         fill = Palette.panel
         borderWidth = 0
@@ -171,7 +190,7 @@ final class PanelView: FillView {
         addSubview(request)
         addSubview(content)
         addSubview(tree)
-        if let reasonBar { addSubview(reasonBar) }
+        if let reasonBar { addSubview(reasonBar); addSubview(tail) }
         buildContent(model, error)
 
         cancelButton.isBordered = false
@@ -198,6 +217,9 @@ final class PanelView: FillView {
         request.frame = content.frame
         cancelButton.frame = NSRect(x: 0, y: top + h, width: panelWidth, height: denyHeight)
         cancelButton.labelCentre = content.frame.minX + auth.frame.midX
+        // On the side's right edge, level with the row the reason is from.
+        tail.isHidden = reasonBar == nil || tree.speakerCentre == nil
+        tail.frame.origin = NSPoint(x: sideWidth - tail.frame.width, y: tree.frame.minY + (tree.speakerCentre ?? 0) - tail.frame.height / 2)
         placeBar()
     }
 

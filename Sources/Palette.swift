@@ -45,6 +45,26 @@ enum Palette {
     /// lifted in dark, so it stands off the panel and the side.
     static let reasonLight: UInt32 = 0x3A404B, reasonDark: UInt32 = 0x48505E
     static let reason = NSColor(name: nil) { a in ns(a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? reasonDark : reasonLight) }
+
+    static func hex(_ c: NSColor) -> UInt32 {
+        let s = c.usingColorSpace(.sRGB) ?? .black
+        func v(_ x: CGFloat) -> UInt32 { UInt32((max(0, min(1, x)) * 255).rounded()) }
+        return v(s.redComponent) << 16 | v(s.greenComponent) << 8 | v(s.blueComponent)
+    }
+
+    /// The bar a reason is said in, in the colour of the one who says it: its hue, deepened until white on it
+    /// is 7:1. A grey, or none, is the slate.
+    static func speech(_ colour: NSColor?) -> NSColor {
+        guard let c = colour?.usingColorSpace(.sRGB), c.saturationComponent >= 0.2 else { return reason }
+        let s = max(c.saturationComponent, 0.5)
+        var b = min(c.brightnessComponent, 0.8)
+        while b > 0.05 {
+            let x = hex(NSColor(colorSpace: .sRGB, hue: c.hueComponent, saturation: s, brightness: b, alpha: 1))
+            if ratio(0xFFFFFF, x) >= 7.2 { return ns(x) }
+            b -= 0.02
+        }
+        return reason
+    }
     /// Behind white: the WRITE tag and a written item's tile; lifted in dark, so it does not sink into the slate.
     static let inkFill = NSColor(name: nil) { a in ns(a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 0x6B2FB0 : 0x5B2391) }
 

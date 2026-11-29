@@ -91,6 +91,27 @@ func installedApp(_ name: String) -> String? {
     return FileManager.default.fileExists(atPath: p) ? p : nil
 }
 
+/// An icon's main colour: its most common saturated hue, averaged within that hue. nil for a grey icon.
+func dominantColour(_ image: NSImage) -> NSColor? {
+    let n = 32
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                     isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    image.draw(in: NSRect(x: 0, y: 0, width: n, height: n))
+    NSGraphicsContext.restoreGraphicsState()
+    var buckets = [[CGFloat]](repeating: [0, 0, 0, 0], count: 12)   // r, g, b, weight
+    for x in 0..<n { for y in 0..<n {
+        guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.5 else { continue }
+        let w = c.saturationComponent * c.brightnessComponent
+        guard w > 0.2 else { continue }
+        let i = min(11, Int(c.hueComponent * 12))
+        buckets[i][0] += c.redComponent * w; buckets[i][1] += c.greenComponent * w; buckets[i][2] += c.blueComponent * w; buckets[i][3] += w
+    } }
+    guard let b = buckets.max(by: { $0[3] < $1[3] }), b[3] > CGFloat(n * n) * 0.02 else { return nil }
+    return NSColor(srgbRed: b[0] / b[3], green: b[1] / b[3], blue: b[2] / b[3], alpha: 1)
+}
+
 func tileColor(_ name: String) -> NSColor {
     let c: [UInt32] = [0x1F6150, 0x7A2A46, 0x3F4A66, 0x4C3FC0, 0x6A4512, 0x2A5A86]
     return Palette.ns(c[name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff } % c.count])
@@ -107,9 +128,14 @@ final class TreeView: FlippedView {
     private var buttons: [Int: PillButton] = [:]
     private var spokenOrder: [NSView] = []
     var onChange: (() -> Void)?
+    /// The row the reason is from: where its middle is, and the colour of its icon (nil if none, or red).
+    private let speaker: Int?
+    private(set) var speakerCentre: CGFloat?
+    private(set) var speakerColour: NSColor?
 
-    init(_ rows: [TreeRow], width: CGFloat, allOpen: Bool = false) {
+    init(_ rows: [TreeRow], width: CGFloat, allOpen: Bool = false, speaker: Int? = nil) {
         self.rows = rows
+        self.speaker = speaker
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 0))
         if allOpen { open = Set(rows.indices) }
         setAccessibilityElement(true)
@@ -141,6 +167,7 @@ final class TreeView: FlippedView {
         subviews.forEach { if !($0 is PillButton) { $0.removeFromSuperview() } }
         spokenOrder = []
         centres = []
+        speakerCentre = nil
         var y: CGFloat = 0, i = 0
         while i < rows.count {
             if !rows[i].important {
@@ -150,10 +177,10 @@ final class TreeView: FlippedView {
                 button(shown ? "−" : "+\(end - i)", tag: i, label: shown ? "Hide \(end - i) programs" : "Show \(end - i) more programs", x: mid - 18, y: y + 6, w: 36)
                 centres.append(y + 18)
                 y += 36
-                if shown { for k in i..<end { y = add(rows[k], y) } }
+                if shown { for k in i..<end { y = add(k, y) } }
                 i = end
             } else {
-                y = add(rows[i], y)
+                y = add(i, y)
                 i += 1
             }
         }
@@ -162,7 +189,8 @@ final class TreeView: FlippedView {
         needsDisplay = true
     }
 
-    private func add(_ r: TreeRow, _ y: CGFloat) -> CGFloat {
+    private func add(_ k: Int, _ y: CGFloat) -> CGFloat {
+        let r = rows[k]
         let h: CGFloat = r.important ? 54 : 38, s: CGFloat = r.important ? 38 : 26, x: CGFloat = 52
         let app = appPath(r.path) ?? (r.session != nil && r.name == "claude" ? installedApp("Claude") : nil)
         let icon = iconView(app: app, letter: String(r.name.prefix(1)), color: r.tag == nil ? tileColor(r.name) : Palette.deny, size: s)
@@ -187,6 +215,10 @@ final class TreeView: FlippedView {
         let rowH = max(h, total + 8)
         icon.frame.origin.y = y + (rowH - s) / 2
         centres.append(y + rowH / 2)
+        if k == speaker {
+            speakerCentre = y + rowH / 2
+            speakerColour = r.tag != nil ? nil : app.map { dominantColour(NSWorkspace.shared.icon(forFile: $0)) } ?? tileColor(r.name)
+        }
         var ly = y + (rowH - total) / 2
         for l in labels {
             l.frame = NSRect(x: x, y: ly, width: frame.width - x, height: l.fittingSize.height)

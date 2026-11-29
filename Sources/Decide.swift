@@ -43,6 +43,7 @@ struct PanelModel {
     var verb: String          // one of `verbs`; anything but "read" is said over the items, and "write" most
     var spoken: String
     var reason: String? = nil   // the agent's word, cleaned and cut; not Inkan's
+    var speaker = 0             // the tree row the reason is from: the agent, or the program it is for, or the caller
     var writes: Bool { !["read", "sign", "decrypt"].contains(verb) }   // create, write (an edit), delete, move
 }
 
@@ -176,5 +177,5 @@ func panelModel(headers: [Header], use: Use?, caller: Caller, status: CallerStat
     let count = gs.reduce(0) { $0 + $1.rows.count }
     let secrets = everything ? "" : (count == 1 ? "a secret: " : "\(count) secrets: ")
     let spoken = warnings + asker + " asks to " + verb + " " + secrets + what.joined(separator: "; ") + "." + (reason.map { " Its reason: “" + $0 + "”." } ?? "") + " Use Touch ID to allow. Press Escape to deny. Asked through " + who.joined(separator: ", then ") + "."
-    return PanelModel(level: level, tree: rows, heading: heading.isEmpty ? nil : heading, groups: gs, everything: everything, verb: verb, spoken: spoken, reason: reason)
+    return PanelModel(level: level, tree: rows, heading: heading.isEmpty ? nil : heading, groups: gs, everything: everything, verb: verb, spoken: spoken, reason: reason, speaker: rows.lastIndex { $0.strong && $0.session != nil } ?? rows.lastIndex { $0.strong } ?? rows.count - 1)
 }
