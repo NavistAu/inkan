@@ -1,13 +1,19 @@
 import AppKit
 
-/// A square icon: a real app's own, or a tile with the program's initial or a symbol.
-func iconView(app: String?, letter: String = "", symbol: String? = nil, color: NSColor, size: CGFloat) -> NSView {
+/// A square icon: a real app's own, or a tile with the program's initial or a symbol. `bleed` draws an app's
+/// icon past its frame by the clear margin macOS icons keep (100 of 1024 a side), so its artwork is as big as a tile.
+func iconView(app: String?, letter: String = "", symbol: String? = nil, color: NSColor, size: CGFloat, bleed: Bool = false) -> NSView {
     let v: NSView
     if let app {
         let i = NSImageView(frame: NSRect(x: 0, y: 0, width: size, height: size))
         i.imageScaling = .scaleProportionallyUpOrDown
         i.image = NSWorkspace.shared.icon(forFile: app)
-        v = i
+        if bleed {
+            let c = FlippedView(frame: i.frame)
+            i.frame = c.bounds.insetBy(dx: -size * 100 / 824, dy: -size * 100 / 824)
+            c.addSubview(i)
+            v = c
+        } else { v = i }
     } else {
         let t = FillView(frame: NSRect(x: 0, y: 0, width: size, height: size))
         t.fill = color

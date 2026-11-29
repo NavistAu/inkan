@@ -143,6 +143,9 @@ final class SpeechTail: FlippedView {
     }
 }
 
+/// Marks the content column's icons, the service's, the vaults' and the items': all one size in a window.
+let contentIcon = NSUserInterfaceItemIdentifier("content-icon")
+
 struct ErrorState {
     var short: String
     var fix: String
@@ -233,14 +236,16 @@ final class PanelView: FillView {
         bar.frame = NSRect(x: 0, y: frame.height - denyHeight, width: panelWidth * CGFloat(max(0, min(1, countdown ?? 0))), height: 4)
     }
 
-    private func line(_ icon: NSView, _ title: String, _ sub: String?, indent: CGFloat, y: CGFloat, in v: NSView, width: CGFloat) -> CGFloat {
+    /// A row with an icon: `pad` over and under the icon, so rows of one kind are evenly spaced.
+    private func line(_ icon: NSView, _ title: String, _ sub: String?, indent: CGFloat, y: CGFloat, in v: NSView, width: CGFloat, pad: CGFloat = 8) -> CGFloat {
         let x = 16 + indent * 30
         let s = icon.frame.width
         let t = wrapped(attr(title, ui(19, .semibold), Palette.text), x: x + s + 14, y: 0, width: width - x - s - 14, limit: maxLineHeight)
         var parts = [t]
         if let sub, !sub.isEmpty { parts.append(wrapped(attr(sub, ui(15), v === content ? Palette.secondary : Palette.field), x: x + s + 14, y: 0, width: width - x - s - 14, limit: maxLineHeight)) }
         let th = parts.reduce(0) { $0 + $1.frame.height }
-        let h = max(56, th + 12)
+        let h = max(s + 2 * pad, th + 12)
+        icon.identifier = contentIcon
         icon.frame.origin = NSPoint(x: x, y: y + (h - s) / 2)
         if v === content, y == 0 { inkTop = icon.frame.minY }
         v.addSubview(icon)
@@ -255,6 +260,9 @@ final class PanelView: FillView {
         if glyph.width < 8 || glyph.height < 8 { glyph = NSSize(width: 64, height: 64) }
         let total = model.groups.reduce(0) { $0 + $1.rows.count }
         let single = total == 1 && model.groups.allSatisfy { $0.rows[0].field.count <= 64 }   // many fields need the list, which scrolls
+        // One size for the service's icon, the vault's and the item's: 44 for one item, 32 in a list, whose rows sit
+        // 6 apart over and under (12 between), where one item's sit 8 (16).
+        let size: CGFloat = single ? 44 : 32, rowPad: CGFloat = 6
         var y: CGFloat = 0
         if let h = model.heading {
             let l = wrapped(attr("▲ " + h, ui(18, .semibold), Palette.amber), x: 16, y: 0, width: w - 32)
@@ -263,16 +271,20 @@ final class PanelView: FillView {
         }
         func serviceLine(_ g: Group, _ y: CGFloat, in v: NSView, _ width: CGFloat) -> CGFloat {
             let app = installedApp(g.service) ?? (model.everything ? installedApp(g.service.components(separatedBy: ",")[0]) : nil)
-            return line(iconView(app: app, symbol: "lock.fill", color: tileColor(g.service), size: 40), g.service, g.account, indent: 0, y: y, in: v, width: width)
+            return line(iconView(app: app, symbol: "lock.fill", color: tileColor(g.service), size: size, bleed: true), g.service, g.account, indent: 0, y: y, in: v, width: width,
+                        pad: v === content ? 8 : rowPad)
         }
-        func vaultLine(_ g: Group, _ size: CGFloat, _ indent: CGFloat, _ y: CGFloat, in v: NSView, _ width: CGFloat) -> CGFloat {
-            line(VaultIcon((try? dataDir()).flatMap { vaultPicture(g.service, g.vault, in: $0) }, size: size), g.vault, nil, indent: indent, y: y, in: v, width: width)
+        func vaultLine(_ g: Group, _ indent: CGFloat, _ y: CGFloat, in v: NSView, _ width: CGFloat) -> CGFloat {
+            line(VaultIcon((try? dataDir()).flatMap { vaultPicture(g.service, g.vault, in: $0) }, size: size), g.vault, nil, indent: indent, y: y, in: v, width: width,
+                 pad: v === content ? 8 : rowPad)
         }
         // A written item: its kind's symbol on its kind's colour, and what changes in that colour.
         let kind = Palette.write(model.verb)
         func itemIcon(_ size: CGFloat) -> NSView {
-            iconView(app: nil, symbol: model.everything ? "asterisk" : kind?.symbol ?? "key.fill",
-                     color: model.everything ? Palette.deny : kind?.fill ?? Palette.ns(0x12151B), size: size)
+            let v = iconView(app: nil, symbol: model.everything ? "asterisk" : kind?.symbol ?? "key.fill",
+                             color: model.everything ? Palette.deny : kind?.fill ?? Palette.ns(0x12151B), size: size)
+            v.identifier = contentIcon
+            return v
         }
         let fieldColour = kind?.text ?? Palette.field
         // The raised box is what one touch releases: the item, or all of them.
@@ -286,8 +298,8 @@ final class PanelView: FillView {
         var h: CGFloat = 0
         if single, let g = model.groups.first, let r = g.rows.first {
             if !g.service.isEmpty { y = serviceLine(g, y, in: content, w) }
-            if !g.vault.isEmpty { y = vaultLine(g, 40, g.service.isEmpty ? 0 : 1, y, in: content, w) }
-            let s: CGFloat = 58, x: CGFloat = 16 + (g.vault.isEmpty ? 30 : 60), tx = x + s + 14, tw = w - tx - 14 - sensor
+            if !g.vault.isEmpty { y = vaultLine(g, g.service.isEmpty ? 0 : 1, y, in: content, w) }
+            let s = size, x: CGFloat = 16 + (g.vault.isEmpty ? 30 : 60), tx = x + s + 14, tw = w - tx - 14 - sensor
             var parts = [wrapped(attr(r.item, ui(24, .bold), Palette.text), x: tx, y: 0, width: tw)]
             if !r.field.isEmpty { parts.append(wrapped(attr(r.field, ui(18), fieldColour), x: tx, y: 0, width: tw, limit: 120)) }
             let th = parts.reduce(0) { $0 + $1.frame.height }
@@ -301,7 +313,7 @@ final class PanelView: FillView {
             let heads = Set(model.groups.map { [$0.service, $0.account] })
             if heads.count == 1, let g = model.groups.first, !g.service.isEmpty { y = serviceLine(g, y, in: content, w) }
             // Wide text can make few rows tall, so those scroll too.
-            let scrolls = total > maxVisibleRows || total * 40 + model.groups.count * 69 > 460 || model.groups.flatMap(\.rows).contains { attr($0.item + "  " + $0.field, ui(18, .bold), .black).size().width > 900 }
+            let scrolls = total > maxVisibleRows || total * 44 + model.groups.count * 57 > 460 || model.groups.flatMap(\.rows).contains { attr($0.item + "  " + $0.field, ui(18, .bold), .black).size().width > 900 }
             let lw = w - 14 - sensor - (scrolls ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) + 4 : 0)
             let doc = FlippedView()
             var dy: CGFloat = 0, last: [String] = []
@@ -317,13 +329,13 @@ final class PanelView: FillView {
                 }
                 if heads.count > 1, !g.service.isEmpty, last != [g.service, g.account] { dy = serviceLine(g, dy, in: doc, lw) }
                 last = [g.service, g.account]
-                if !g.vault.isEmpty { dy = vaultLine(g, 32, 0, dy, in: doc, lw) }
+                if !g.vault.isEmpty { dy = vaultLine(g, 0, dy, in: doc, lw) }
                 for r in g.rows {
-                    let s: CGFloat = 28, x: CGFloat = g.vault.isEmpty ? 16 : 62, tx = x + s + 12
+                    let s = size, x: CGFloat = g.vault.isEmpty ? 16 : 62, tx = x + s + 12
                     let a = attr(r.item, ui(18, .bold), Palette.text)
                     if !r.field.isEmpty { a.append(attr("  " + r.field, ui(16), fieldColour)) }
                     let t = wrapped(a, x: tx, y: 0, width: lw - tx, limit: scrolls ? .greatestFiniteMagnitude : maxTextHeight)
-                    let rh = max(40, t.frame.height + 10)
+                    let rh = max(s + 2 * rowPad, t.frame.height + 10)
                     let icon = itemIcon(s)
                     icon.frame.origin = NSPoint(x: x, y: dy + (rh - s) / 2)
                     t.frame.origin.y = dy + (rh - t.frame.height) / 2

@@ -117,7 +117,7 @@ func registerMenuTests() {
             guard let content = p.subviews.first(where: { $0.subviews.contains { $0 is FillView && ($0 as! FillView).radius == 12 } }),
                   let box = content.subviews.first(where: { ($0 as? FillView)?.radius == 12 }) else { continue }
             // What shows, top to bottom: the line icons and the box.
-            let icons = content.subviews.filter { $0.frame.width == 40 && $0.frame.height == 40 }.map { $0.frame.offsetBy(dx: 0, dy: content.frame.minY) }.sorted { $0.minY < $1.minY }
+            let icons = content.subviews.filter { $0.identifier == contentIcon }.map { $0.frame.offsetBy(dx: 0, dy: content.frame.minY) }.sorted { $0.minY < $1.minY }
             let boxF = box.frame.offsetBy(dx: 0, dy: content.frame.minY)
             let side = all(p).compactMap { $0 as? TreeView }.first!.frame.height + 56 > deny - top   // the tree sets the height: the items are centred
             if let first = icons.first, !side, sc.model.heading == nil {
@@ -130,6 +130,20 @@ func registerMenuTests() {
             if gaps.count > 1 { inner += 1 }
         }
         check(outer >= 8 && inner >= 8, "measured \(outer) outer and \(inner) inner")
+    }
+    test("one size: the service's icon, the vaults' and the items' are the same size in every window") {
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        var lists = 0, singles = 0
+        for sc in scenarios() {
+            let p = PanelView(model: sc.model, authView: NSView(frame: NSRect(x: 0, y: 0, width: 64, height: 64)), target: nil, cancel: nil, error: sc.error)
+            let icons = all(p).filter { $0.identifier == contentIcon }
+            let sizes = Set(icons.map { "\($0.frame.width)x\($0.frame.height)" })
+            check(icons.count >= 1 && sizes.count == 1, "\(sc.name): \(sizes)")
+            if sizes == ["44.0x44.0"] { singles += 1 } else if sizes == ["32.0x32.0"] { lists += 1 }
+            // And the tree is not part of it.
+            check(!all(p).contains { $0 is TreeView && all($0).contains { $0.identifier == contentIcon } }, "\(sc.name): the tree keeps its own sizes")
+        }
+        check(singles >= 10 && lists >= 5 && singles + lists == scenarios().count, "44 for one item (\(singles)), 32 in a list (\(lists))")
     }
     test("menu: the log keeps its tail when it grows") {
         _ = freshDir()
