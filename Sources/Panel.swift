@@ -111,13 +111,13 @@ final class ArmRing: FlippedView {
 /// The agent's reason, across the top as DENY is across the bottom: its words, the full width. Only ever its
 /// word: the tree says who asks, and the bar says nothing of Inkan's.
 final class ReasonBar: FillView {
-    init(_ reason: String, colour: NSColor) {
+    init(_ reason: String, colour: NSColor, text ink: NSColor) {
         super.init(frame: NSRect(x: 0, y: 0, width: panelWidth, height: denyHeight))
         fill = colour
         borderWidth = 0
         setAccessibilityElement(false)   // the spoken sentence says it
         // At most three lines: wrapped() cuts the middle of anything taller, so DENY stays on the screen.
-        let text = wrapped(attr(reason, ui(20, .medium), .white), x: 40, y: 0, width: panelWidth - 80, limit: 84)
+        let text = wrapped(attr(reason, ui(20, .medium), ink), x: 40, y: 0, width: panelWidth - 80, limit: 84)
         frame.size.height = max(denyHeight, text.frame.height + 36)
         text.frame.origin.y = (frame.height - text.frame.height) / 2
         addSubview(text)
@@ -125,16 +125,18 @@ final class ReasonBar: FillView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// The bar's tail: a small triangle on the side's edge, in the bar's colour, pointing at the one who says it.
+/// The bar's tail, as a speech bubble's: hung from the bar's bottom edge where the side meets the items, in the
+/// bar's colour, pointing down and towards the side, at the one who says it.
 final class SpeechTail: FlippedView {
+    static let lean: CGFloat = 10   // how far the point leans into the side, past the border
     var fill: NSColor = Palette.reason { didSet { needsDisplay = true } }
     override init(frame: NSRect) { super.init(frame: frame); setAccessibilityElement(false) }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirty: NSRect) {
         let p = NSBezierPath()
-        p.move(to: NSPoint(x: bounds.maxX, y: 0))
-        p.line(to: NSPoint(x: 0, y: bounds.midY))
-        p.line(to: NSPoint(x: bounds.maxX, y: bounds.maxY))
+        p.move(to: NSPoint(x: Self.lean, y: 0))          // on the border
+        p.line(to: NSPoint(x: bounds.maxX, y: 0))
+        p.line(to: NSPoint(x: 0, y: bounds.maxY))
         p.close()
         fill.setFill()
         p.fill()
@@ -156,7 +158,9 @@ final class PanelView: FillView {
     private let content = FlippedView()
     private var contentHeight: CGFloat = 0
     private let reasonBar: ReasonBar?
-    private let tail = SpeechTail(frame: NSRect(x: 0, y: 0, width: 12, height: 24))
+    private let tail = SpeechTail(frame: NSRect(x: 0, y: 0, width: SpeechTail.lean + 22, height: 20))
+    /// From the content's top to the top of what shows in it: a line's icon sits inside its row.
+    private var inkTop: CGFloat = 0
     /// Called when the tree opened or closed and the panel has a new height.
     var onResize: (() -> Void)?
 
@@ -178,8 +182,8 @@ final class PanelView: FillView {
         request = RequestView(error.map { "\($0.short). \($0.fix)" } ?? model.spoken)
         tree = TreeView(model.tree, width: sideWidth - 36, allOpen: treeOpen, speaker: model.reason == nil ? nil : model.speaker)
         let speech = Palette.speech(tree.speakerColour)
-        reasonBar = model.reason.map { ReasonBar($0, colour: speech) }
-        tail.fill = speech
+        reasonBar = model.reason.map { ReasonBar($0, colour: speech.fill, text: speech.text) }
+        tail.fill = speech.fill
         super.init(frame: .zero)
         fill = Palette.panel
         borderWidth = 0
@@ -209,17 +213,18 @@ final class PanelView: FillView {
 
     /// Only frames change here: the Touch ID view is never recreated.
     private func place() {
-        let h = max(tree.frame.height, contentHeight) + 56, top = reasonBar?.frame.height ?? 0
+        // Even: the same gap over the first thing shown as under the last, with or without the bar.
+        let shown = contentHeight - inkTop
+        let h = max(tree.frame.height, shown) + 56, top = reasonBar?.frame.height ?? 0
         frame.size = NSSize(width: panelWidth, height: top + h + denyHeight)
         side.frame = NSRect(x: 0, y: top, width: sideWidth, height: h)
         tree.frame.origin = NSPoint(x: 20, y: top + (h - tree.frame.height) / 2)
-        content.frame = NSRect(x: sideWidth + 24, y: top + (h - contentHeight) / 2, width: panelWidth - sideWidth - 48, height: contentHeight)
+        content.frame = NSRect(x: sideWidth + 24, y: top + (h - shown) / 2 - inkTop, width: panelWidth - sideWidth - 48, height: contentHeight)
         request.frame = content.frame
         cancelButton.frame = NSRect(x: 0, y: top + h, width: panelWidth, height: denyHeight)
         cancelButton.labelCentre = content.frame.minX + auth.frame.midX
-        // On the side's right edge, level with the row the reason is from.
-        tail.isHidden = reasonBar == nil || tree.speakerCentre == nil
-        tail.frame.origin = NSPoint(x: sideWidth - tail.frame.width, y: tree.frame.minY + (tree.speakerCentre ?? 0) - tail.frame.height / 2)
+        tail.isHidden = reasonBar == nil
+        tail.frame.origin = NSPoint(x: sideWidth - SpeechTail.lean, y: top)
         placeBar()
     }
 
@@ -237,6 +242,7 @@ final class PanelView: FillView {
         let th = parts.reduce(0) { $0 + $1.frame.height }
         let h = max(56, th + 12)
         icon.frame.origin = NSPoint(x: x, y: y + (h - s) / 2)
+        if v === content, y == 0 { inkTop = icon.frame.minY }
         v.addSubview(icon)
         var ty = y + (h - th) / 2
         for p in parts { p.frame.origin.y = ty; ty += p.frame.height; v.addSubview(p) }
@@ -344,6 +350,7 @@ final class PanelView: FillView {
                 h = max(100, dy + 16)
             }
         }
+        if y > 0 { y += 8 }   // a line's icon has 8 under it in its row: 16 to the box, as between lines
         box.frame = NSRect(x: 0, y: y, width: w, height: h)
         content.addSubview(box)
         let slot = NSRect(x: w - 14 - glyph.width, y: y + (h - glyph.height) / 2, width: glyph.width, height: glyph.height)

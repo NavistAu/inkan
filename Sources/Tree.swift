@@ -112,9 +112,10 @@ func dominantColour(_ image: NSImage) -> NSColor? {
     return NSColor(srgbRed: b[0] / b[3], green: b[1] / b[3], blue: b[2] / b[3], alpha: 1)
 }
 
+let tileColours: [UInt32] = [0x1F6150, 0x7A2A46, 0x3F4A66, 0x4C3FC0, 0x6A4512, 0x2A5A86]
+
 func tileColor(_ name: String) -> NSColor {
-    let c: [UInt32] = [0x1F6150, 0x7A2A46, 0x3F4A66, 0x4C3FC0, 0x6A4512, 0x2A5A86]
-    return Palette.ns(c[name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff } % c.count])
+    Palette.ns(tileColours[name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff } % tileColours.count])
 }
 
 /// The process tree as one line. Programs that are not important fold into "+3"; clicking it
@@ -128,9 +129,8 @@ final class TreeView: FlippedView {
     private var buttons: [Int: PillButton] = [:]
     private var spokenOrder: [NSView] = []
     var onChange: (() -> Void)?
-    /// The row the reason is from: where its middle is, and the colour of its icon (nil if none, or red).
+    /// The row the reason is from, and the colour of its icon: nil if none, or if it is flagged (red).
     private let speaker: Int?
-    private(set) var speakerCentre: CGFloat?
     private(set) var speakerColour: NSColor?
 
     init(_ rows: [TreeRow], width: CGFloat, allOpen: Bool = false, speaker: Int? = nil) {
@@ -167,7 +167,6 @@ final class TreeView: FlippedView {
         subviews.forEach { if !($0 is PillButton) { $0.removeFromSuperview() } }
         spokenOrder = []
         centres = []
-        speakerCentre = nil
         var y: CGFloat = 0, i = 0
         while i < rows.count {
             if !rows[i].important {
@@ -216,7 +215,6 @@ final class TreeView: FlippedView {
         icon.frame.origin.y = y + (rowH - s) / 2
         centres.append(y + rowH / 2)
         if k == speaker {
-            speakerCentre = y + rowH / 2
             speakerColour = r.tag != nil ? nil : app.map { dominantColour(NSWorkspace.shared.icon(forFile: $0)) } ?? tileColor(r.name)
         }
         var ly = y + (rowH - total) / 2

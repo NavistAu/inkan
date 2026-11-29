@@ -61,45 +61,68 @@ func registerMenuTests() {
         let raw = String(decoding: (try? Data(contentsOf: try logFile())) ?? Data(), as: UTF8.self)
         check(!raw.isEmpty && !raw.contains("rotating") && !raw.contains("reason"), "never logged: \(raw)")
     }
-    test("the reason's bar is in the speaker's colour, deepened to 7:1, with a tail level with its row") {
+    test("the reason's bar is in the speaker's own colour, readable, with a tail hung at the border") {
         func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
-        // The clamp: every hue, saturation and brightness comes out with white on it at 7:1, or as the slate.
-        for h in stride(from: 0.0, to: 1.0, by: 1.0 / 72) { for sat in [0.2, 0.5, 1.0] { for b in [0.2, 0.6, 1.0] {
+        func readable(_ s: (fill: NSColor, text: NSColor)) -> Double { Palette.ratio(Palette.hex(s.text), Palette.hex(s.fill)) }
+        // Every hue, saturation and brightness: white or near-black on it at 4.5:1 (large text), or the slate.
+        for h in stride(from: 0.0, to: 1.0, by: 1.0 / 72) { for sat in [0.2, 0.5, 1.0] { for b in [0.2, 0.45, 0.6, 0.8, 1.0] {
             let out = Palette.speech(NSColor(colorSpace: .sRGB, hue: h, saturation: sat, brightness: b, alpha: 1))
-            check(out === Palette.reason || Palette.ratio(0xFFFFFF, Palette.hex(out)) >= 7, "h \(h) s \(sat) b \(b): \(Palette.ratio(0xFFFFFF, Palette.hex(out)))")
+            check(readable(out) >= Palette.largeText, "h \(h) s \(sat) b \(b): \(readable(out))")
         } } }
-        for n in ["hitsu", "ffsop", "shuhi", "terraform", "task", "zsh"] { check(Palette.ratio(0xFFFFFF, Palette.hex(Palette.speech(tileColor(n)))) >= 7, "tile \(n)") }
-        check(Palette.speech(nil) === Palette.reason && Palette.speech(.gray) === Palette.reason, "no colour, or grey: the slate")
+        for (name, r) in Palette.largeTextPairs() { check(r >= Palette.largeText, "\(name) is \(r):1") }
+        // The colour as it is: a fill that already reads is not changed.
+        let orange = NSColor(srgbRed: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255, alpha: 1)
+        check(Palette.hex(Palette.speech(orange).fill) == 0xD97757 && Palette.hex(Palette.speech(orange).text) == Palette.nearBlack, "Claude's orange, with dark text")
+        check(Palette.hex(Palette.speech(tileColor("ffsop")).fill) == Palette.hex(tileColor("ffsop")) && Palette.hex(Palette.speech(tileColor("ffsop")).text) == 0xFFFFFF, "a tile as it is, with white")
+        check(Palette.speech(nil).fill === Palette.reason && Palette.speech(.gray).fill === Palette.reason, "no colour, or grey: the slate")
 
         let u = Use(verb: "read", service: "1Password", items: [Item(account: "", vault: "Private", item: "github", field: "")], everything: false, forName: nil, command: [], reason: "why")
         var agent = fakeCaller()
-        agent.chain = [ChainLink(name: "Terminal", path: "/x/Terminal", interpreter: false), ChainLink(name: "zsh", path: "/bin/zsh", interpreter: true),
-                       ChainLink(name: "claude", path: "/x/claude", interpreter: false, session: "demo-app-21"), ChainLink(name: "task", path: "/x/task", interpreter: false),
+        agent.chain = [ChainLink(name: "Terminal", path: "/x/Terminal", interpreter: false), ChainLink(name: "claude", path: "/x/claude", interpreter: false, session: "demo-app-21"),
                        ChainLink(name: "ffsop", path: agent.path!, interpreter: false)]
         var short = fakeCaller()
         short.chain = [ChainLink(name: "Terminal", path: "/x/Terminal", interpreter: false), ChainLink(name: "ffsop", path: short.path!, interpreter: false)]
         var named = u
         named.forName = "hitsu"
+        check(panelModel(headers: [theHeader], use: u, caller: agent, status: known).tree[panelModel(headers: [theHeader], use: u, caller: agent, status: known).speaker].session == "demo-app-21", "the agent speaks")
         for (what, c, use, status, open) in [("agent", agent, u, known, false), ("agent, tree open", agent, u, known, true), ("short", short, u, known, false),
                                              ("for a program", short, named, known, false), ("flagged caller", short, u, CallerStatus.new, false)] {
             let m = panelModel(headers: [theHeader], use: use, caller: c, status: status)
             let p = PanelView(model: m, authView: NSView(), target: nil, cancel: nil, treeOpen: open)
-            let row = m.tree[m.speaker]
-            check(row.strong || m.speaker == m.tree.count - 1, "\(what): speaks from \(row.name)")
-            guard let tree = all(p).compactMap({ $0 as? TreeView }).first, let centre = tree.speakerCentre,
-                  let tail = all(p).compactMap({ $0 as? SpeechTail }).first, let bar = all(p).compactMap({ $0 as? ReasonBar }).first else { check(false, "\(what): parts"); continue }
-            check(!tail.isHidden && abs(tail.frame.midY - (tree.frame.minY + centre)) < 0.5 && tail.frame.maxX == sideWidth, "\(what): tail level with the row")
+            guard let tail = all(p).compactMap({ $0 as? SpeechTail }).first, let bar = all(p).compactMap({ $0 as? ReasonBar }).first else { check(false, "\(what): parts"); continue }
+            check(!tail.isHidden && tail.frame.minY == bar.frame.maxY && tail.frame.minX < sideWidth && tail.frame.minX + SpeechTail.lean == sideWidth, "\(what): hung from the bar's bottom at the border")
             check(tail.fill === bar.fill, "\(what): the tail is the bar's colour")
-            let colour = bar.fill!
-            check(colour === Palette.reason || Palette.ratio(0xFFFFFF, Palette.hex(colour)) >= 7, "\(what): 7:1")
-            if row.tag != nil { check(colour === Palette.reason, "\(what): a flagged row is never red, it is the slate") }
-            if what == "for a program" { check(Palette.hex(colour) == Palette.hex(Palette.speech(tileColor("hitsu"))), "\(what): hitsu's colour") }
+            if m.tree[m.speaker].tag != nil { check(bar.fill === Palette.reason, "\(what): a flagged row is never red, it is the slate") }
+            if what == "for a program" { check(Palette.hex(bar.fill!) == Palette.hex(tileColor("hitsu")), "\(what): hitsu's colour") }
         }
-        check(panelModel(headers: [theHeader], use: u, caller: agent, status: known).tree[panelModel(headers: [theHeader], use: u, caller: agent, status: known).speaker].session == "demo-app-21", "the agent speaks")
         var none = u
         none.reason = nil
         let quiet = PanelView(model: panelModel(headers: [theHeader], use: none, caller: agent, status: known), authView: NSView(), target: nil, cancel: nil)
         check(!all(quiet).contains { $0 is SpeechTail || $0 is ReasonBar }, "no reason: no bar, no tail")
+    }
+    test("even: the gap over the first row is the gap under the box, and the rows are evenly spaced") {
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        var outer = 0, inner = 0
+        for sc in scenarios() where sc.error == nil && !sc.model.everything {
+            let p = PanelView(model: sc.model, authView: NSView(frame: NSRect(x: 0, y: 0, width: 64, height: 64)), target: nil, cancel: nil)
+            let top = all(p).compactMap { $0 as? ReasonBar }.first?.frame.maxY ?? 0
+            let deny = p.cancelButton.frame.minY
+            guard let content = p.subviews.first(where: { $0.subviews.contains { $0 is FillView && ($0 as! FillView).radius == 12 } }),
+                  let box = content.subviews.first(where: { ($0 as? FillView)?.radius == 12 }) else { continue }
+            // What shows, top to bottom: the line icons and the box.
+            let icons = content.subviews.filter { $0.frame.width == 40 && $0.frame.height == 40 }.map { $0.frame.offsetBy(dx: 0, dy: content.frame.minY) }.sorted { $0.minY < $1.minY }
+            let boxF = box.frame.offsetBy(dx: 0, dy: content.frame.minY)
+            let side = all(p).compactMap { $0 as? TreeView }.first!.frame.height + 56 > deny - top   // the tree sets the height: the items are centred
+            if let first = icons.first, !side, sc.model.heading == nil {
+                check(abs((first.minY - top) - (deny - boxF.maxY)) < 1, "\(sc.name): outer \(first.minY - top) and \(deny - boxF.maxY)")
+                outer += 1
+            }
+            let stack = icons + [boxF]
+            let gaps = zip(stack, stack.dropFirst()).map { $1.minY - $0.maxY }
+            check(Set(gaps.map { Int($0.rounded()) }).count <= 1 && gaps.allSatisfy { abs($0 - 16) < 1 }, "\(sc.name): inner gaps \(gaps)")
+            if gaps.count > 1 { inner += 1 }
+        }
+        check(outer >= 8 && inner >= 8, "measured \(outer) outer and \(inner) inner")
     }
     test("menu: the log keeps its tail when it grows") {
         _ = freshDir()

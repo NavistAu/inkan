@@ -52,18 +52,33 @@ enum Palette {
         return v(s.redComponent) << 16 | v(s.greenComponent) << 8 | v(s.blueComponent)
     }
 
-    /// The bar a reason is said in, in the colour of the one who says it: its hue, deepened until white on it
-    /// is 7:1. A grey, or none, is the slate.
-    static func speech(_ colour: NSColor?) -> NSColor {
-        guard let c = colour?.usingColorSpace(.sRGB), c.saturationComponent >= 0.2 else { return reason }
-        let s = max(c.saturationComponent, 0.5)
-        var b = min(c.brightnessComponent, 0.8)
-        while b > 0.05 {
-            let x = hex(NSColor(colorSpace: .sRGB, hue: c.hueComponent, saturation: s, brightness: b, alpha: 1))
-            if ratio(0xFFFFFF, x) >= 7.2 { return ns(x) }
-            b -= 0.02
+    /// The bar's text is 20 pt medium: large text, so 4.5:1 is its floor (WCAG), not 7:1.
+    static let largeText = 4.5
+    static let nearBlack: UInt32 = 0x1D1D1F
+
+    /// White or near-black, whichever reads better on this fill.
+    static func textOn(_ fill: UInt32) -> UInt32 { ratio(0xFFFFFF, fill) >= ratio(nearBlack, fill) ? 0xFFFFFF : nearBlack }
+
+    /// The bar a reason is said in: the colour of the one who says it, as its icon or tile shows it, with white or
+    /// near-black text. Only a mid-tone that neither reaches 4.5:1 on is moved, as little as it takes. A grey, or
+    /// none, is the slate with white.
+    static func speech(_ colour: NSColor?) -> (fill: NSColor, text: NSColor) {
+        guard let c = colour?.usingColorSpace(.sRGB), c.saturationComponent >= 0.2 else { return (reason, .white) }
+        func ok(_ x: UInt32) -> Bool { ratio(textOn(x), x) >= largeText }
+        var fill = hex(c)
+        for step in 1...50 where !ok(fill) {
+            for b in [c.brightnessComponent - CGFloat(step) * 0.01, c.brightnessComponent + CGFloat(step) * 0.01] where (0...1).contains(b) {
+                let x = hex(NSColor(colorSpace: .sRGB, hue: c.hueComponent, saturation: c.saturationComponent, brightness: b, alpha: 1))
+                if ok(x) { fill = x; break }
+            }
         }
-        return reason
+        return ok(fill) ? (ns(fill), ns(textOn(fill))) : (reason, .white)
+    }
+
+    /// The reason bar's text on the fills it takes from the tree's tiles: large text, 4.5:1.
+    static func largeTextPairs() -> [(String, Double)] {
+        [("white on reason", ratio(0xFFFFFF, reasonLight)), ("white on dark reason", ratio(0xFFFFFF, reasonDark))] +
+        tileColours.map { t in let f = hex(speech(ns(t)).fill); return (String(format: "bar text on tile %06X", t), ratio(textOn(f), f)) }
     }
     /// Behind white: the WRITE tag and a written item's tile; lifted in dark, so it does not sink into the slate.
     static let inkFill = NSColor(name: nil) { a in ns(a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 0x6B2FB0 : 0x5B2391) }
@@ -110,8 +125,6 @@ enum Palette {
             for (role, fg) in [("ink", s.ink), ("create", s.create), ("delete", s.delete), ("move", s.move)] { out.append(("\(name) \(role) on raised", ratio(fg, s.raised))) }
         }
         out.append(("white on deny", ratio(0xFFFFFF, 0xA3122B)))
-        out.append(("white on reason", ratio(0xFFFFFF, reasonLight)))
-        out.append(("white on dark reason", ratio(0xFFFFFF, reasonDark)))
         out.append(("white on ink", ratio(0xFFFFFF, 0x5B2391)))
         out.append(("white on dark ink", ratio(0xFFFFFF, 0x6B2FB0)))
         for (kind, fill) in fills.sorted(by: { $0.key < $1.key }) { out.append(("white on \(kind)", ratio(0xFFFFFF, fill))) }
