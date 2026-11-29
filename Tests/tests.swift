@@ -134,7 +134,7 @@ func registerRequestTests() {
             "[]", "null", "not json", #"{"v":2,"blob":"\#(goodBlob)"}"#, #"{"v":true,"blob":"\#(goodBlob)"}"#,
             #"{"v":1}"#, #"{"v":1,"blob":"!!!"}"#, #"{"v":1,"blob":5}"#, #"{"v":1,"blob":"\#(goodBlob)","scope":"session"}"#,
             #"{"v":1,"blob":"\#(goodBlob)","use":null}"#,
-            #"{"v":1,"blob":"\#(goodBlob)","use":{"verb":"delete"}}"#,
+            #"{"v":1,"blob":"\#(goodBlob)","use":{"verb":"erase"}}"#,
             #"{"v":1,"blob":"\#(goodBlob)","use":{}}"#,
             #"{"v":1,"blob":"\#(goodBlob)","use":{"verb":"read","everything":1}}"#,
             #"{"v":1,"blob":"\#(goodBlob)","use":{"verb":"read","items":{}}}"#,
@@ -539,24 +539,38 @@ func outcomeName(_ r: Result<Data, Fail>) -> String {
 func registerPromptTests() {
     test("contrast: every text colour is at least 7:1 on its panel and box") {
         for (name, ratio) in Palette.contrastPairs() { check(ratio >= 7.0, "\(name) is \(ratio):1") }
-        check(Palette.contrastPairs().count == 63, "all pairs covered")
+        check(Palette.contrastPairs().count == 102, "all pairs covered")
     }
-    test("the verb: the model carries it; a write is marked in ink and pencil, at a read's size, and a read is not") {
-        func model(_ verb: String?) -> PanelModel {
-            var u = use([item(1)])
+    test("the verb: each kind of write has its own symbol and colour, at a read's size; a read has none") {
+        func model(_ verb: String?, _ items: [Item] = [item(1)]) -> PanelModel {
+            var u = use(items)
             if let verb { u.verb = verb }
             return panelModel(headers: [theHeader], use: verb == nil ? nil : u, caller: fakeCaller(), status: known)
         }
         func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        func panel(_ m: PanelModel) -> PanelView { PanelView(model: m, authView: NSView(), target: nil, cancel: nil) }
         for verb in verbs { check(model(verb).verb == verb, "carries \(verb)") }
         check(model(nil).verb == "read" && !model(nil).writes, "no stated use is not a write")
-        check(model("write").writes && !model("read").writes && !model("sign").writes, "only write writes")
-        check(model("write").spoken.contains("asks to write"), "said aloud")
-        let read = PanelView(model: model("read"), authView: NSView(), target: nil, cancel: nil)
-        check(!all(read).contains { ($0 as? FillView)?.border == Palette.ink || ($0 as? FillView)?.fill == Palette.inkFill }, "nor ink")
-        let write = PanelView(model: model("write"), authView: NSView(), target: nil, cancel: nil)
-        check(write.frame.height == read.frame.height, "a write is the size of a read")
-        check(all(write).contains { ($0 as? FillView)?.border == Palette.ink }, "its items are outlined in ink")
+        for verb in ["create", "write", "delete", "move"] { check(model(verb).writes, "\(verb) writes") }
+        for verb in ["read", "sign", "decrypt"] { check(!model(verb).writes && Palette.write(verb) == nil, "\(verb) does not write") }
+        for verb in ["create", "write", "delete", "move"] { check(model(verb).spoken.contains("asks to \(verb)"), "\(verb) said aloud") }
+        let kinds = ["create", "write", "delete", "move"].compactMap { Palette.write($0) }
+        check(Set(kinds.map(\.symbol)).count == 4, "four symbols")
+        check(Set(kinds.map { $0.fill.usingColorSpace(.sRGB)!.hashValue }).count == 4, "four fills")
+        check(!kinds.contains { $0.fill.usingColorSpace(.sRGB) == Palette.deny.usingColorSpace(.sRGB) }, "none is DENY's red")
+        let read = panel(model("read"))
+        check(!all(read).contains { ($0 as? FillView)?.border != nil && ($0 as? FillView)?.borderWidth == 2 }, "a read has no outline")
+        for verb in ["create", "write", "delete", "move"] {
+            let p = panel(model(verb))
+            check(p.frame.height == read.frame.height, "\(verb) is the size of a read")
+            check(all(p).contains { ($0 as? FillView)?.border == Palette.write(verb)!.text }, "\(verb)'s items are outlined in its colour")
+        }
+        // A move: one item in two vaults, read as one move, with no rule between them; a read of two vaults keeps it.
+        func rules(_ v: NSView) -> Int { all(v).filter { $0.frame.height == 1 && ($0 as? FillView)?.fill == Palette.line }.count }
+        let two = [item(1, vault: "Private"), item(1, vault: "Infra")]
+        let moved = panel(model("move", two)), readTwo = panel(model("read", two))
+        check(rules(moved) == 0 && rules(readTwo) == 1, "no rule in a move: \(rules(moved)), \(rules(readTwo))")
+        check(moved.frame.height == readTwo.frame.height, "a move is the size of a read")
     }
     test("a countdown stands in for the sensor until it works, and not on an error") {
         let sc = scenarios()[0]

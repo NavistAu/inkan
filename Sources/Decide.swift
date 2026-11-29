@@ -42,7 +42,7 @@ struct PanelModel {
     var everything: Bool
     var verb: String          // one of `verbs`; anything but "read" is said over the items, and "write" most
     var spoken: String
-    var writes: Bool { verb == "write" }
+    var writes: Bool { !["read", "sign", "decrypt"].contains(verb) }   // create, write (an edit), delete, move
 }
 
 let broadThreshold = 5

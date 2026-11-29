@@ -9,7 +9,7 @@ let maxItems = 200
 let maxCommand = 32
 let maxBlobs = 32
 let maxRawString = 4096
-let verbs = ["read", "write", "sign", "decrypt"]
+let verbs = ["read", "write", "sign", "decrypt", "create", "delete", "move"]   // write: an edit of an item that exists
 
 struct Item: Equatable {
     var account: String, vault: String, item: String, field: String

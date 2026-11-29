@@ -220,18 +220,19 @@ final class PanelView: FillView {
         func vaultLine(_ g: Group, _ size: CGFloat, _ indent: CGFloat, _ y: CGFloat, in v: NSView, _ width: CGFloat) -> CGFloat {
             line(VaultIcon((try? dataDir()).flatMap { vaultPicture(g.service, g.vault, in: $0) }, size: size), g.vault, nil, indent: indent, y: y, in: v, width: width)
         }
-        // A written item: a pencil on ink, and what changes in ink.
+        // A written item: its kind's symbol on its kind's colour, and what changes in that colour.
+        let kind = Palette.write(model.verb)
         func itemIcon(_ size: CGFloat) -> NSView {
-            iconView(app: nil, symbol: model.everything ? "asterisk" : model.writes ? "pencil" : "key.fill",
-                     color: model.everything ? Palette.deny : model.writes ? Palette.inkFill : Palette.ns(0x12151B), size: size)
+            iconView(app: nil, symbol: model.everything ? "asterisk" : kind?.symbol ?? "key.fill",
+                     color: model.everything ? Palette.deny : kind?.fill ?? Palette.ns(0x12151B), size: size)
         }
-        let fieldColour = model.writes ? Palette.ink : Palette.field
+        let fieldColour = kind?.text ?? Palette.field
         // The raised box is what one touch releases: the item, or all of them.
         let box = FillView()
         box.fill = Palette.raised
         box.radius = 12
-        box.border = model.everything ? Palette.red : model.writes ? Palette.ink : nil
-        box.borderWidth = model.everything || model.writes ? 2 : 1
+        box.border = model.everything ? Palette.red : kind?.text
+        box.borderWidth = model.everything || kind != nil ? 2 : 1
         box.setAccessibilityElement(false)
         let sensor = error == nil ? glyph.width + 14 : 0
         var h: CGFloat = 0
@@ -257,7 +258,8 @@ final class PanelView: FillView {
             let doc = FlippedView()
             var dy: CGFloat = 0, last: [String] = []
             for (n, g) in model.groups.enumerated() {
-                if n > 0 {
+                // A move is one item going from one vault to the other: the same space, no rule between.
+                if n > 0, model.verb == "move" { dy += 13 } else if n > 0 {
                     let rule = FillView(frame: NSRect(x: 16, y: dy + 6, width: lw - 16, height: 1))
                     rule.fill = Palette.line
                     rule.borderWidth = 0

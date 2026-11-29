@@ -86,14 +86,15 @@ func scenarios() -> [Scenario] {
         s("20-narrow-increase-contrast", one, caller(), known, contrast: true),
         s("21-full-increase-contrast", one, caller(), .new, contrast: true),
         // Writes, as ffsop sends them: a put names the field, the rest say what they do; a move names both vaults.
-        s("25-write-put", use([i(my, "Private", "hitsu-test", "password")], forName: "ffsop", verb: "write"), caller(), known),
-        s("26-write-delete", use([i(my, "Private", "hitsu-test", "delete the item")], forName: "ffsop", verb: "write"), caller(), known),
-        s("27-write-rename", use([i(my, "Private", "hitsu-test", "rename to hitsu-prod")], forName: "ffsop", verb: "write"), caller(), known),
-        s("28-write-move", use([i(my, "Infra", "hitsu-test", "move to Private"), i(my, "Private", "hitsu-test", "move to Private")], forName: "ffsop", verb: "write"), caller(), known),
-        s("29-write-put-new-program", use([i(my, "Private", "hitsu-test", "password")], forName: "ffsop", verb: "write"), caller(), .new),
-        s("30-write-seven", use(seven.items, forName: "ffsop", verb: "write"), agent, known),
-        s("31-write-increase-contrast", use([i(my, "Private", "hitsu-test", "password")], forName: "ffsop", verb: "write"), caller(), known, contrast: true),
-        s("32-sign", use([i(my, "Infra", "release-key", "")], forName: "cosign", verb: "sign"), caller(), known),
+        s("25-create", use([i(my, "Private", "hitsu-new", "set password")], forName: "ffsop", verb: "create"), caller(), known),
+        s("26-edit-put", use([i(my, "Private", "hitsu-test", "set password")], forName: "ffsop", verb: "write"), caller(), known),
+        s("27-edit-rename", use([i(my, "Private", "hitsu-test", "rename to hitsu-prod")], forName: "ffsop", verb: "write"), caller(), known),
+        s("28-delete", use([i(my, "Private", "hitsu-test", "delete the item")], forName: "ffsop", verb: "delete"), caller(), known),
+        s("29-move", use([i(my, "Private", "hitsu-test", "move to Infra"), i(my, "Infra", "hitsu-test", "move here from Private")], forName: "ffsop", verb: "move"), caller(), known),
+        s("30-edit-new-program", use([i(my, "Private", "hitsu-test", "set password")], forName: "ffsop", verb: "write"), caller(), .new),
+        s("31-edit-seven", use(seven.items, forName: "ffsop", verb: "write"), agent, known),
+        s("32-delete-field-increase-contrast", use([i(my, "Private", "hitsu-test", "delete password")], forName: "ffsop", verb: "delete"), caller(), known, contrast: true),
+        s("33-sign", use([i(my, "Infra", "release-key", "")], forName: "cosign", verb: "sign"), caller(), known),
     ]
 }
 
