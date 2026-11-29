@@ -67,16 +67,19 @@ func unqueue() {
     unlink(d.appendingPathComponent("\(getpid()).json").path)
 }
 
-/// Requests waiting now, oldest first. A file whose process is gone is removed.
-func waiting(alive: (pid_t) -> Bool = { kill($0, 0) == 0 || errno == EPERM }) -> [LogEntry] {
+/// Requests waiting now, oldest first.
+func waiting(alive: (pid_t) -> Bool = { kill($0, 0) == 0 || errno == EPERM }) -> [LogEntry] { waiters(alive: alive).map(\.entry) }
+
+/// Each waiting request and its process (the file's name), oldest first. A file whose process is gone is removed.
+func waiters(alive: (pid_t) -> Bool = { kill($0, 0) == 0 || errno == EPERM }) -> [(pid: pid_t, entry: LogEntry)] {
     guard let d = try? queueDir(), let names = try? FileManager.default.contentsOfDirectory(atPath: d.path) else { return [] }
-    var out: [LogEntry] = []
+    var out: [(pid: pid_t, entry: LogEntry)] = []
     for n in names where n.hasSuffix(".json") {
         let url = d.appendingPathComponent(n)
         guard let pid = pid_t(n.dropLast(5)), alive(pid) else { unlink(url.path); continue }
-        if let data = try? Data(contentsOf: url), let e = try? JSONDecoder().decode(LogEntry.self, from: data) { out.append(e) }
+        if let data = try? Data(contentsOf: url), let e = try? JSONDecoder().decode(LogEntry.self, from: data) { out.append((pid, e)) }
     }
-    return out.sorted { $0.time < $1.time }
+    return out.sorted { ($0.entry.time, $0.pid) < ($1.entry.time, $1.pid) }
 }
 
 // MARK: services

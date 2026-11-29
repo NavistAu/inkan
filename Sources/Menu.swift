@@ -35,10 +35,15 @@ func menuLines(waiting: [LogEntry], services: [Service], recent: [LogEntry], now
 final class MenuController: NSObject, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let menu = NSMenu()
+    let hotKey = HotKey()
+    var config = loadConfig()
+    var recorder: ShortcutRecorder?
 
     override init() {
         super.init()
         item.button?.imagePosition = .imageLeading
+        hotKey.register(config.shortcut)
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in self?.hotKey.unregister() }
         menu.delegate = self
         menu.autoenablesItems = false
         item.menu = menu
@@ -80,6 +85,10 @@ final class MenuController: NSObject, NSMenuDelegate {
             }
         }
         menu.addItem(.separator())
+        let key = NSMenuItem(title: "Shortcut: \(config.shortcut?.display ?? "none")…", action: #selector(recordShortcut), keyEquivalent: "")
+        key.target = self
+        key.toolTip = "A key that brings the waiting window forward, so Esc denies. Only a touch approves."
+        menu.addItem(key)
         let quit = NSMenuItem(title: "Quit Inkan's menu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.isEnabled = true
         menu.addItem(quit)
@@ -91,6 +100,21 @@ extension MenuController {
     @objc func act(_ sender: NSMenuItem) {
         guard let v = sender.representedObject as? [String], v.count == 2 else { return }
         DispatchQueue.global().async { _ = serviceAsk(v[0], v[1], timeout: 120) }
+    }
+
+    @objc func recordShortcut() {
+        guard recorder == nil else { return }
+        hotKey.unregister()   // so the current one can be pressed again, or a near one
+        recorder = ShortcutRecorder(current: config.shortcut) { [weak self] r in
+            guard let self else { return }
+            if let r {
+                self.config.shortcut = r
+                do { try saveConfig(self.config) } catch { NSSound.beep() }
+            }
+            self.hotKey.register(self.config.shortcut)
+            DispatchQueue.main.async { self.recorder = nil }   // not while the recorder is still finishing
+        }
+        recorder?.show()
     }
 }
 

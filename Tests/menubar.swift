@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 func registerMenuTests() {
     test("menu: a request is logged by what the window showed, and only names") {
@@ -168,6 +169,37 @@ func registerMenuTests() {
         check(statusTitle(waiting: 0) == ("", "Inkan"), "none: nothing extra")
         check(statusTitle(waiting: 1) == ("1", "Inkan, 1 waiting"), "one")
         check(statusTitle(waiting: 2) == ("2", "Inkan, 2 waiting"), "two")
+    }
+    test("menu: the shortcut parses, and goes through config.json and back") {
+        _ = freshDir()
+        check(Shortcut(keyCode: 34, flags: [.shift], chars: "i") == nil, "shift alone is not enough")
+        check(Shortcut(keyCode: 34, flags: [], chars: "i") == nil, "a bare key is not a shortcut")
+        check(Shortcut(keyCode: 34, flags: [.control], chars: "\u{9}") == nil, "a control character is not a name")
+        let s = Shortcut(keyCode: 40, flags: [.control, .option, .command, .capsLock], chars: "k")!
+        check(s.display == "⌃⌥⌘K" && s.flags == [.control, .option, .command], "display \(s.display), caps lock dropped")
+        check(s.carbonModifiers == UInt32(controlKey | optionKey | cmdKey), "carbon \(s.carbonModifiers)")
+        check(Shortcut(keyCode: 49, flags: [.option], chars: " ")?.display == "⌥Space", "named key")
+        check(loadConfig() == Config(), "none by default")
+        try saveConfig(Config(shortcut: s))
+        check(loadConfig().shortcut == s, "round trip")
+        try saveConfig(Config(shortcut: nil))
+        check(loadConfig().shortcut == nil, "cleared")
+        try writeFile(try configFile(), Data(#"{"shortcut":{"keyCode":40,"modifiers":0,"key":"K"}}"#.utf8))
+        check(loadConfig().shortcut == nil, "a hand-edited bare key is refused")
+        try writeFile(try configFile(), Data("not json".utf8))
+        check(loadConfig() == Config(), "a broken file is no shortcut")
+    }
+    test("menu: the shortcut brings the oldest waiting window forward") {
+        _ = freshDir()
+        let d = try queueDir()
+        for (pid, t) in [(300, "2026-01-01T00:00:02Z"), (100, "2026-01-01T00:00:01Z"), (200, "2026-01-01T00:00:03Z")] {
+            try writeFile(d.appendingPathComponent("\(pid).json"), JSONEncoder().encode(LogEntry(time: t, who: "\(pid)", verb: "read", what: [], outcome: "waiting")))
+        }
+        let ws = waiters(alive: { _ in true })
+        check(ws.map(\.pid) == [100, 300, 200], "oldest first: \(ws.map(\.pid))")
+        check(frontWaiter(ws, showing: { _ in true }) == 100, "the oldest")
+        check(frontWaiter(ws, showing: { $0 != 100 }) == 300, "the oldest whose window is up")
+        check(frontWaiter(ws, showing: { _ in false }) == nil && frontWaiter([], showing: { _ in true }) == nil, "none: nothing")
     }
     test("menu: the lines it shows") {
         let now = ISO8601DateFormatter().date(from: "2026-11-27T01:00:00Z")!

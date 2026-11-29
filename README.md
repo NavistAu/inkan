@@ -56,14 +56,18 @@ prompt of its own. It still needs your finger.
 handle, useless off this Mac), `keys/default`, `seen.json` (callers that have had a secret
 released) and `lock`. The app is an accessory app (`LSUIElement`): no Dock icon.
 Also `log.jsonl` (each request a window showed, and its outcome: names only, never a value; the last 500 kept),
-`queue/` (requests waiting for their window) and `providers/` (sockets of services that use Inkan).
+`queue/` (requests waiting for their window), `config.json` (the menu's shortcut) and `providers/` (sockets of services that use Inkan).
 
 ## The menu
 
 `inkan menu`, started at login (`contrib/au.com.navist.inkan.menu.plist`), puts Inkan in the menu bar: what
 is waiting (the icon turns orange, with the count beside it), what each service says of itself, and the last
-requests. It approves nothing. A service lists itself with a socket in `providers/` that answers `{"req":{"op":"status"}}` with one
-line, `{"out":"<a few words>"}`.
+requests. It approves nothing. A service lists itself with a socket in `providers/` that answers
+`{"req":{"op":"status"}}` with one line, `{"out":"<a few words>"}`.
+
+**Shortcut…** in the menu records a key of your choice (none by default; kept in `config.json`). Pressed
+anywhere, it brings the waiting window forward with the keyboard, so Esc denies and the sensor approves. The key
+itself never approves.
 
 ## The window
 
