@@ -24,7 +24,7 @@ VoiceOver is not told when the countdown ends and the sensor starts working.
 - **A window to choose vaults** at sign-in, for callers such as ffsop.
 - **`inkan run`.** Release a sealed value to one command, or ask before running it. First real test: AWS's
   `credential_process`, in front of aws-vault.
-- **One window for many requests.** Requests waiting at once show as one list with a box beside each; one touch
+- **One window for many requests** ([design](docs/design/batch-window.md)). Requests waiting at once show as one list with a box beside each; one touch
   approves the ticked ones. A run of writes is then one touch, not a touch each.
 - **The agent's reason.** A request may carry a short message from the agent, shown as its word, apart from what
   Inkan checked.
