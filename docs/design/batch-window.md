@@ -401,6 +401,31 @@ Throwaway code, as `ui-spike` was. The design stands on these, and none can be t
 If 1 fails for repeated windows, the agent starts a child for each window (`inkan window`, today's one-shot
 shape, outside the sandbox because the agent is), and keys cross one more pipe between two Inkan processes.
 
+### Phase 0 results (2026-11-29, by hand)
+
+Log: `spike/agent/results-2026-11-29.log`.
+
+1. **Yes.** One accessory process started by launchd showed three windows in turn, each with a new `LAContext`
+   and `LAAuthenticationView`, switching to `.regular` and back; the sensor worked every time.
+2. **Yes.** One touch covered 32 key agreements, in about 350 ms.
+3. **Yes**, focus went back to the app that had it each time. Cmd-Tab reached the waiting window; on the first
+   window the window did not become key, on later ones it did. The real agent must make the window key on
+   activation (as `takeKeyboard()` does) and not rely on AppKit to.
+4. **Yes.** A Claude Code session and a zsh in a tmux pane both share the agent's audit session (100018),
+   with flags `graphic-access, tty, console-access, authenticated`. A peer over `ssh localhost` has its own
+   session (113834) with flags `tty, REMOTE, authenticated`: no console access. The agent refuses a peer whose
+   session differs from its own, or whose flags lack console access or say remote.
+5. **Yes.** A `sandbox-exec` client that lists the socket got its window and its secret; one that does not list
+   it is refused with EPERM before reaching the agent.
+
+Two findings that change the build:
+
+- **An invalidated `LAContext` still opens keys.** After `invalidate()`, a key agreement with the same key
+  reference still succeeded. Design point 8 cannot rest on `invalidate()`: the agent drops the `SecKey`
+  reference made under that context and makes a new one for each window, and the check is repeated against that.
+- **A client that leaves kills the agent with SIGPIPE.** The first agent died (exit -13) writing an answer to a
+  client that had gone. The agent ignores SIGPIPE and treats EPIPE as the client gone.
+
 ### Phase 1: the agent, one request to a window
 
 The smallest step. Useful: sandboxed callers work. Safe: the window and its rules do not change.
