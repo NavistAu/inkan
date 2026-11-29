@@ -95,9 +95,9 @@ func registerMenuTests() {
             let m = panelModel(headers: [theHeader], use: use, caller: c, status: status)
             let p = PanelView(model: m, authView: NSView(), target: nil, cancel: nil, treeOpen: open)
             guard let tail = all(p).compactMap({ $0 as? SpeechTail }).first, let bar = all(p).compactMap({ $0 as? ReasonBar }).first else { check(false, "\(what): parts"); continue }
-            check(!tail.isHidden && tail.frame.maxX == sideWidth && tail.frame.minY == bar.frame.maxY, "\(what): upright edge on the divider, top on the bar's bottom: \(tail.frame)")
+            check(!tail.isHidden && tail.frame.minX == sideWidth && tail.frame.minY == bar.frame.maxY, "\(what): upright edge on the divider, top on the bar's bottom: \(tail.frame)")
             check(tail.frame.minX == tail.frame.minX.rounded() && tail.frame.minY == tail.frame.minY.rounded() && tail.frame.width == tail.frame.width.rounded(), "\(what): on whole points")
-            if let side = all(p).first(where: { ($0 as? FillView)?.fill == Palette.box }) { check(side.frame.maxX == tail.frame.maxX, "\(what): the side's edge is the tail's") }
+            if let side = all(p).first(where: { ($0 as? FillView)?.fill == Palette.box }) { check(side.frame.maxX == tail.frame.minX, "\(what): the side's edge is the tail's") }
             check(tail.fill === bar.fill, "\(what): the tail is the bar's colour")
             if m.tree[m.speaker].tag != nil { check(bar.fill === Palette.reason, "\(what): a flagged row is never red, it is the slate") }
             if what == "for a program" { check(Palette.hex(bar.fill!) == Palette.hex(tileColor("hitsu")), "\(what): hitsu's colour") }

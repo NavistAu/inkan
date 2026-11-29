@@ -125,8 +125,8 @@ final class ReasonBar: FillView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// The bar's tail, as a speech bubble's: a right triangle hung from the bar's bottom edge, its upright edge on the
-/// line between the side and the items, its long edge leaning into the side, at the one who says it.
+/// The bar's tail, as a speech bubble's: a right triangle hung from the bar's bottom edge over the items, its upright
+/// edge on the line between the side and the items, its point at the bottom of that edge, towards the one who says it.
 final class SpeechTail: FlippedView {
     static let size = NSSize(width: 18, height: 20)   // whole points: the upright edge falls on a pixel at 1x and 2x
     var fill: NSColor = Palette.reason { didSet { needsDisplay = true } }
@@ -136,7 +136,7 @@ final class SpeechTail: FlippedView {
         let p = NSBezierPath()
         p.move(to: NSPoint(x: 0, y: 0))
         p.line(to: NSPoint(x: bounds.maxX, y: 0))
-        p.line(to: NSPoint(x: bounds.maxX, y: bounds.maxY))   // the upright edge, on the divider
+        p.line(to: NSPoint(x: 0, y: bounds.maxY))   // the long edge, down to the point on the divider
         p.close()
         fill.setFill()
         p.fill()
@@ -224,7 +224,7 @@ final class PanelView: FillView {
         cancelButton.frame = NSRect(x: 0, y: top + h, width: panelWidth, height: denyHeight)
         cancelButton.labelCentre = content.frame.minX + auth.frame.midX
         tail.isHidden = reasonBar == nil
-        tail.frame.origin = NSPoint(x: sideWidth - SpeechTail.size.width, y: top)
+        tail.frame.origin = NSPoint(x: sideWidth, y: top)
         placeBar()
     }
 
