@@ -56,7 +56,7 @@ prompt of its own. It still needs your finger.
 handle, useless off this Mac), `keys/default`, `seen.json` (callers that have had a secret
 released) and `lock`. The app is an accessory app (`LSUIElement`): no Dock icon.
 Also `log.jsonl` (each request a window showed, and its outcome: names only, never a value; the last 500 kept),
-`queue/` (requests waiting for their window), `config.json` (the menu's shortcut) and `providers/` (sockets of services that use Inkan).
+`queue/` (requests waiting for their window), `config.json` (the menu's settings) and `providers/` (sockets of services that use Inkan).
 
 ## The menu
 
@@ -65,9 +65,14 @@ is waiting (the icon turns orange, with the count beside it), what each service 
 requests. It approves nothing. A service lists itself with a socket in `providers/` that answers
 `{"req":{"op":"status"}}` with one line, `{"out":"<a few words>"}`.
 
-**Shortcut…** in the menu records a key of your choice (none by default; kept in `config.json`). Pressed
-anywhere, it brings the waiting window forward with the keyboard, so Esc denies and the sensor approves. The key
-itself never approves.
+**Settings…** (⌘,) in the menu opens Inkan's Settings window, saved to `config.json` as you change it:
+
+- **Shortcut**: a key of your choice (none by default) that brings the waiting window forward from any app
+  with the keyboard, so Esc denies and the sensor approves. Click the field and press the keys; Esc cancels,
+  the (x) clears. The key itself never approves.
+- **When a request arrives**: wait in the background, one ⌘Tab away (the default); bring the window forward
+  with the keyboard; or wait in the background out of ⌘Tab, reached by the shortcut only. With VoiceOver on, the
+  window always takes the keyboard, so VoiceOver can read the request. It applies to the next window.
 
 ## The window
 

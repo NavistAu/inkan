@@ -189,6 +189,39 @@ func registerMenuTests() {
         try writeFile(try configFile(), Data("not json".utf8))
         check(loadConfig() == Config(), "a broken file is no shortcut")
     }
+    test("settings: the focus choice goes through config.json, and a bad one is the default") {
+        _ = freshDir()
+        let s = Shortcut(keyCode: 40, flags: [.control, .option], chars: "k")!
+        check(loadConfig().focus == .background, "background by default")
+        for f in Focus.allCases {
+            try saveConfig(Config(shortcut: s, focus: f))
+            check(loadConfig() == Config(shortcut: s, focus: f), "round trip \(f)")
+        }
+        try writeFile(try configFile(), Data(#"{"focus":"loud","shortcut":{"keyCode":40,"modifiers":786432,"key":"K"}}"#.utf8))
+        check(loadConfig() == Config(shortcut: s, focus: .background), "a bad focus alone falls back: \(loadConfig())")
+        try writeFile(try configFile(), Data(#"{"focus":"hidden","shortcut":{"keyCode":40,"modifiers":0,"key":"K"}}"#.utf8))
+        check(loadConfig() == Config(shortcut: nil, focus: .hidden), "a bad shortcut alone falls back")
+        try writeFile(try configFile(), Data(#"{"focus":7}"#.utf8))
+        check(loadConfig() == Config(), "wrong type")
+    }
+    test("settings: what the window does, by the setting and VoiceOver") {
+        check(focusBehaviour(.background, voiceOver: false) == .background, "background")
+        check(focusBehaviour(.forward, voiceOver: false) == .forward, "forward")
+        check(focusBehaviour(.hidden, voiceOver: false) == .hidden, "hidden")
+        check(Focus.allCases.allSatisfy { focusBehaviour($0, voiceOver: true) == .forward }, "VoiceOver always gets the keyboard")
+    }
+    test("settings: the window shows and saves both") {
+        let v = SettingsView(config: Config(shortcut: Shortcut(keyCode: 40, flags: [.command, .option], chars: "k"), focus: .hidden))
+        var got: Config?
+        v.onChange = { got = $0 }
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        let radios = all(v).compactMap { $0 as? NSButton }.filter { focusTitles.map(\.1).contains($0.title) }
+        check(radios.count == 3 && radios.filter { $0.state == .on }.map(\.title) == [focusTitles[2].1], "one choice, the saved one")
+        check(all(v).contains { ($0 as? NSTextField)?.stringValue == "⌥⌘K" }, "the binding shown")
+        radios[1].performClick(nil)
+        check(got?.focus == .forward && got?.shortcut != nil && radios.filter { $0.state == .on }.count == 1, "picked: \(String(describing: got))")
+        v.keyField.onChange(nil)
+    }
     test("menu: the shortcut brings the oldest waiting window forward") {
         _ = freshDir()
         let d = try queueDir()

@@ -37,7 +37,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     let menu = NSMenu()
     let hotKey = HotKey()
     var config = loadConfig()
-    var recorder: ShortcutRecorder?
+    var settings: SettingsWindow?
 
     override init() {
         super.init()
@@ -85,10 +85,9 @@ final class MenuController: NSObject, NSMenuDelegate {
             }
         }
         menu.addItem(.separator())
-        let key = NSMenuItem(title: "Shortcut: \(config.shortcut?.display ?? "none")…", action: #selector(recordShortcut), keyEquivalent: "")
-        key.target = self
-        key.toolTip = "A key that brings the waiting window forward, so Esc denies. Only a touch approves."
-        menu.addItem(key)
+        let open = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        open.target = self
+        menu.addItem(open)
         let quit = NSMenuItem(title: "Quit Inkan's menu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.isEnabled = true
         menu.addItem(quit)
@@ -102,19 +101,19 @@ extension MenuController {
         DispatchQueue.global().async { _ = serviceAsk(v[0], v[1], timeout: 120) }
     }
 
-    @objc func recordShortcut() {
-        guard recorder == nil else { return }
-        hotKey.unregister()   // so the current one can be pressed again, or a near one
-        recorder = ShortcutRecorder(current: config.shortcut) { [weak self] r in
-            guard let self else { return }
-            if let r {
-                self.config.shortcut = r
-                do { try saveConfig(self.config) } catch { NSSound.beep() }
-            }
-            self.hotKey.register(self.config.shortcut)
-            DispatchQueue.main.async { self.recorder = nil }   // not while the recorder is still finishing
+    @objc func openSettings() {
+        if settings == nil {
+            settings = SettingsWindow(config: config, onChange: { [weak self] c in
+                guard let self else { return }
+                self.config = c
+                do { try saveConfig(c) } catch { NSSound.beep() }
+                self.hotKey.register(c.shortcut)
+            }, onRecording: { [weak self] on in
+                guard let self else { return }
+                if on { self.hotKey.unregister() } else { self.hotKey.register(self.config.shortcut) }   // so the current key can be pressed again
+            })
         }
-        recorder?.show()
+        settings?.show()
     }
 }
 

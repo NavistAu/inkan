@@ -45,8 +45,31 @@ struct Shortcut: Codable, Equatable {
     }
 }
 
+/// What the prompt does when a request arrives.
+enum Focus: String, Codable, CaseIterable {
+    case background   // no keyboard, behind the front app in ⌘Tab: the default
+    case forward      // takes the keyboard at once
+    case hidden       // no keyboard, not in ⌘Tab: reached by the shortcut only
+}
+
+/// What the prompt does: VoiceOver always gets the keyboard, so it can read the request.
+func focusBehaviour(_ setting: Focus, voiceOver: Bool) -> Focus { voiceOver ? .forward : setting }
+
+/// The data folder's config.json. Each setting falls back to its default alone if it is missing or bad.
 struct Config: Codable, Equatable {
     var shortcut: Shortcut?
+    var focus: Focus = .background
+
+    init(shortcut: Shortcut? = nil, focus: Focus = .background) {
+        self.shortcut = shortcut
+        self.focus = focus
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        shortcut = (try? c.decodeIfPresent(Shortcut.self, forKey: .shortcut)) ?? nil
+        focus = (try? c.decodeIfPresent(Focus.self, forKey: .focus)) ?? .background
+    }
 }
 
 func configFile() throws -> URL { try dataDir().appendingPathComponent("config.json") }
@@ -63,13 +86,14 @@ func saveConfig(_ c: Config) throws {
     try writeFile(try configFile(), try enc.encode(c))
 }
 
-/// The window to bring forward: the oldest waiting request whose window is up (a regular app); the rest wait unseen.
+/// The window to bring forward: the oldest waiting request whose window is up; the rest wait unseen for the lock.
 func frontWaiter(_ ws: [(pid: pid_t, entry: LogEntry)], showing: (pid_t) -> Bool) -> pid_t? { ws.first { showing($0.pid) }?.pid }
 
 /// The shortcut was pressed: the window's process becomes active, and on that the window takes the keyboard.
 func bringWaitingForward() {
-    let showing: (pid_t) -> Bool = { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular }
-    guard let pid = frontWaiter(waiters(), showing: showing), let app = NSRunningApplication(processIdentifier: pid),
+    let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+    let onScreen = Set(list.compactMap { $0[kCGWindowOwnerPID as String] as? Int32 })   // owners only: needs no permission
+    guard let pid = frontWaiter(waiters(), showing: onScreen.contains), let app = NSRunningApplication(processIdentifier: pid),
           app.activate(options: [.activateIgnoringOtherApps]) else { NSSound.beep(); return }
 }
 
@@ -94,61 +118,5 @@ final class HotKey {
     func unregister() {
         if let ref { UnregisterEventHotKey(ref) }
         ref = nil
-    }
-}
-
-/// "Shortcut…": press the keys you want. Esc cancels; Clear removes it.
-final class ShortcutRecorder: NSObject, NSWindowDelegate {
-    private let panel: NSPanel
-    private let note = NSTextField(labelWithString: "")
-    private var monitor: Any?
-    private let done: (Shortcut??) -> Void   // .some(nil) clears; nil cancels
-
-    init(current: Shortcut?, done: @escaping (Shortcut??) -> Void) {
-        self.done = done
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 150), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        super.init()
-        panel.title = "Inkan’s shortcut"
-        panel.isReleasedWhenClosed = false
-        panel.delegate = self
-        let ask = NSTextField(labelWithString: "Press the keys that bring the waiting window forward.")
-        ask.font = .systemFont(ofSize: 15)
-        note.font = .systemFont(ofSize: 15)
-        note.stringValue = "Now: " + (current?.display ?? "none") + ". Esc cancels."
-        let clear = NSButton(title: "Clear", target: self, action: #selector(clearClicked))
-        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelClicked))
-        for b in [clear, cancel] { b.font = .systemFont(ofSize: 15); b.refusesFirstResponder = true }   // keys go to the recorder, not a button
-        let buttons = NSStackView(views: [clear, cancel])
-        let stack = NSStackView(views: [ask, note, buttons])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 12
-        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
-        panel.contentView = stack
-    }
-
-    func show() {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self, e.window === self.panel else { return e }
-            if e.keyCode == 53 && e.modifierFlags.intersection(Shortcut.allowed).isEmpty { self.finish(nil); return nil }
-            if let s = Shortcut(keyCode: e.keyCode, flags: e.modifierFlags, chars: e.charactersIgnoringModifiers) { self.finish(.some(s)) }
-            else { self.note.stringValue = "Hold ⌘, ⌃ or ⌥ with a key. Esc cancels." }
-            return nil
-        }
-        panel.center()
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
-    }
-
-    @objc private func clearClicked() { finish(.some(nil)) }
-    @objc private func cancelClicked() { finish(nil) }
-    func windowWillClose(_ notification: Notification) { finish(nil) }
-
-    private func finish(_ r: Shortcut??) {
-        guard let m = monitor else { return }   // once
-        NSEvent.removeMonitor(m)
-        monitor = nil
-        panel.orderOut(nil)
-        done(r)
     }
 }

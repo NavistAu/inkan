@@ -132,17 +132,19 @@ final class Prompt: NSObject {
         if !offscreen, let window {
             window.level = .screenSaver   // over anything an ordinary program floats
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            // It comes to the front without the keyboard: whoever is typing elsewhere goes on typing there. With
-            // VoiceOver on it takes the focus, so that VoiceOver reads the request; an announcement would be talked over.
+            // By default it comes to the front without the keyboard: whoever is typing elsewhere goes on typing there.
+            // The person may choose otherwise in Settings. With VoiceOver on it takes the focus, so that VoiceOver
+            // reads the request; an announcement would be talked over.
+            let focus = focusBehaviour(loadConfig().focus, voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
             window.initialFirstResponder = panel?.request
-            if NSWorkspace.shared.isVoiceOverEnabled {
+            if focus == .forward {
                 window.makeKeyAndOrderFront(nil)
                 window.makeFirstResponder(panel?.request)
                 app.activate(ignoringOtherApps: true)
             } else {
                 window.orderFrontRegardless()
             }
-            joinAppSwitcher(app, behind: previous)
+            joinAppSwitcher(app, behind: focus == .background ? previous : nil, regular: focus != .hidden)
         }
         shownAt = Date()
         clearSince = shownAt
@@ -336,13 +338,14 @@ final class Prompt: NSObject {
         return list.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == getpid() }.count
     }
 
-    /// In the Cmd-Tab switcher, one Cmd-Tab away: a regular app while it asks, active for a moment and then
-    /// behind the app that had the keyboard. Cmd-Tab to it gives the window the keyboard; then Esc denies.
-    private func joinAppSwitcher(_ app: NSApplication, behind previous: NSRunningApplication?) {
-        app.setActivationPolicy(.regular)
+    /// In the Cmd-Tab switcher (regular), one Cmd-Tab away: a regular app while it asks, active for a moment and then
+    /// behind the app that had the keyboard (previous). Cmd-Tab to it, or the menu's shortcut, gives the window the
+    /// keyboard; then Esc denies. Not regular: out of Cmd-Tab, reached by the shortcut only.
+    private func joinAppSwitcher(_ app: NSApplication, behind previous: NSRunningApplication?, regular: Bool) {
+        if regular { app.setActivationPolicy(.regular) }
         // The first activation is ours, to enter the switcher: it hands the keyboard straight back. Any later one is
         // the person switching here.
-        var handBack = !NSWorkspace.shared.isVoiceOverEnabled && previous.map { $0.processIdentifier != getpid() && !$0.isTerminated } == true
+        var handBack = regular && previous.map { $0.processIdentifier != getpid() && !$0.isTerminated } == true
         activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: app, queue: .main) { [weak self] _ in
             if handBack {
                 handBack = false

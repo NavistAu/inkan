@@ -143,6 +143,15 @@ func renderAll(to dir: String) -> Int32 {
     for stale in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where stale.hasSuffix(".png") {
         try? FileManager.default.removeItem(atPath: dir + "/" + stale)
     }
+    for (name, config, recording) in [("settings", Config(shortcut: Shortcut(keyCode: 40, flags: [.control, .option, .command], chars: "k")), false),
+                                      ("settings-recording", Config(focus: .hidden), true), ("settings-none", Config(), false)] {
+        for dark in [false, true] {
+            let v = SettingsView(config: config)
+            v.keyField.recording = recording
+            let path = "\(dir)/\(name)-\(dark ? "dark" : "light").png"
+            do { try snapshot(v, dark: dark).write(to: URL(fileURLWithPath: path)) } catch { print("cannot write \(path)"); return 1 }
+        }
+    }
     for s in scenarios() {
         for dark in [false, true] {
             let path = "\(dir)/\(s.name)-\(dark ? "dark" : "light").png"
@@ -150,4 +159,20 @@ func renderAll(to dir: String) -> Int32 {
         }
     }
     return 0
+}
+
+/// A view as the window would draw it, on the window's own background.
+func snapshot(_ v: NSView, dark: Bool) -> Data {
+    let wrap = FillView(frame: v.frame)
+    wrap.fill = .windowBackgroundColor
+    wrap.addSubview(v)
+    let w = NSWindow(contentRect: wrap.frame, styleMask: [.titled], backing: .buffered, defer: false)   // a radio draws its state only in a window
+    w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    w.contentView = wrap
+    wrap.layoutSubtreeIfNeeded()
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(wrap.frame.width) * 2, pixelsHigh: Int(wrap.frame.height) * 2, bitsPerSample: 8,
+                               samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    rep.size = wrap.frame.size
+    wrap.cacheDisplay(in: wrap.bounds, to: rep)
+    return rep.representation(using: .png, properties: [:])!
 }
