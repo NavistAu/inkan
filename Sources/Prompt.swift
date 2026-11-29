@@ -91,6 +91,7 @@ final class Prompt: NSObject {
     private var errorOutcome: Fail?
     private var timer: Timer?
     private var signals: [DispatchSourceSignal] = []
+    private var activeObserver: NSObjectProtocol?
 
     init(model: PanelModel, sealedBy: String, caller: Caller, authenticate: @escaping Authenticate, unseal: @escaping (LAContext) throws -> Data, soon: Bool = false) {
         self.model = model
@@ -141,6 +142,7 @@ final class Prompt: NSObject {
             } else {
                 window.orderFrontRegardless()
             }
+            joinAppSwitcher(app, behind: previous)
         }
         shownAt = Date()
         clearSince = shownAt
@@ -162,6 +164,7 @@ final class Prompt: NSObject {
 
         timer?.invalidate()
         signals.forEach { $0.cancel() }
+        if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
         if case .failure = outcome! { ctx.invalidate() }
         if !offscreen {
             teardown(app)
@@ -331,6 +334,31 @@ final class Prompt: NSObject {
     private func windowsOnScreen() -> Int {
         guard let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else { return 0 }
         return list.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == getpid() }.count
+    }
+
+    /// In the Cmd-Tab switcher, one Cmd-Tab away: a regular app while it asks, active for a moment and then
+    /// behind the app that had the keyboard. Cmd-Tab to it gives the window the keyboard; then Esc denies.
+    private func joinAppSwitcher(_ app: NSApplication, behind previous: NSRunningApplication?) {
+        app.setActivationPolicy(.regular)
+        // The first activation is ours, to enter the switcher: it hands the keyboard straight back. Any later one is
+        // the person switching here.
+        var handBack = !NSWorkspace.shared.isVoiceOverEnabled && previous.map { $0.processIdentifier != getpid() && !$0.isTerminated } == true
+        activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: app, queue: .main) { [weak self] _ in
+            if handBack {
+                handBack = false
+                previous?.activate(options: [])
+            } else {
+                self?.takeKeyboard()
+            }
+        }
+        if handBack { app.activate(ignoringOtherApps: true) }
+    }
+
+    func takeKeyboard() {
+        guard let window else { return }
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(panel?.request)
+        NSApplication.shared.activate(ignoringOtherApps: true)
     }
 
     /// Gives focus back to the app that had it, and waits up to 500 ms for it to be frontmost again.

@@ -16,6 +16,10 @@ Exit: 0 ok; 1 helper failed (`internal`, `bad_blob`); 2 malformed request (`bad_
 not the program it was sealed for (`wrong_caller`).
 The error is one JSON line on stderr.
 
+The window waits for you with no time limit, and comes up without taking the keyboard. While it
+waits, Inkan is one Cmd-Tab away; switching to it gives the window the keyboard, and then Esc denies.
+Only the sensor approves.
+
 ## Build
 
 ```
