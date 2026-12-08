@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -208,6 +209,9 @@ func cmdGet(args []string) int {
 }
 
 func runDirectGet(vault, item, field string) int {
+	if code, handled := tryFFsopRead(vault, item, field); handled {
+		return code
+	}
 	helper, err := inkanPath()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -236,4 +240,46 @@ func runDirectGet(vault, item, field string) int {
 		fmt.Println()
 	}
 	return 0
+}
+
+// tryFFsopRead fast-paths read/get through ffsop when ffsop is installed and not disabled.
+// Returns (exitCode, true) when ffsop handled the call, or (0, false) to fall back to the SDK daemon.
+func tryFFsopRead(vault, item, field string) (int, bool) {
+	if os.Getenv("INKAN_OP_NO_FFSOP") == "1" {
+		return 0, false
+	}
+	bin := testVar("INKAN_OP_FFSOP")
+	if bin == "" {
+		var err error
+		bin, err = exec.LookPath("ffsop")
+		if err != nil {
+			return 0, false
+		}
+	}
+	var args []string
+	if f := forName(); f != "" {
+		args = append(args, "--for", f)
+	}
+	if field != "" {
+		args = append(args, "read", fmt.Sprintf("op://%s/%s/%s", vault, item, field))
+	} else {
+		args = append(args, "get", "--reveal", fmt.Sprintf("op://%s/%s", vault, item))
+	}
+	cmd := exec.Command(bin, args...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Env = os.Environ()
+	if r := reasonEnv(); r != "" {
+		cmd.Env = append(cmd.Env, "FFSOP_REASON="+r)
+	}
+	err := cmd.Run()
+	if err == nil {
+		return 0, true
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), true
+	}
+	return 0, false
 }

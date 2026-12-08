@@ -287,6 +287,30 @@ func TestGetTakesAReadTouch(t *testing.T) {
 	}
 }
 
+func TestTryFFsopReadFastPathAndOptOut(t *testing.T) {
+	dir := t.TempDir()
+	fakeBin := filepath.Join(dir, "fake-ffsop")
+	argsFile := filepath.Join(dir, "args.txt")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsFile + "\nexit 0\n"
+	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INKAN_OP_FFSOP", fakeBin)
+	code, handled := tryFFsopRead("Infra", "cloudflare-api", "token")
+	if !handled || code != 0 {
+		t.Fatalf("expected handled=true code=0, got handled=%v code=%d", handled, code)
+	}
+	got, _ := os.ReadFile(argsFile)
+	if !strings.Contains(string(got), "op://Infra/cloudflare-api/token") {
+		t.Fatalf("unexpected ffsop args: %q", got)
+	}
+	// Opt-out falls back to SDK daemon.
+	t.Setenv("INKAN_OP_NO_FFSOP", "1")
+	if _, handled := tryFFsopRead("Infra", "cloudflare-api", "token"); handled {
+		t.Fatal("expected opt-out to fall back to SDK daemon")
+	}
+}
+
 func TestRequestsOutsideTheToolsAreRefusedBeforeAnySeal(t *testing.T) {
 	for _, r := range []writeReq{{Op: "drop", Vault: "V", Item: "i"}, {Op: "put", Vault: "V", Item: "i"}, {Op: "mv", Vault: "V", Item: "i"}, {Op: "del", Item: "i"}} {
 		t.Setenv("FAKE_INKAN_LOG", filepath.Join(t.TempDir(), "log"))

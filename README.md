@@ -78,7 +78,7 @@ inkan-op get  "op://Infra/cloudflare-api"            # item fields JSON
 inkan-op tool batch                                  # shuhi @tool batch protocol
 ```
 
-`inkan-op` stays hardened (`--options runtime`) so Inkan can cryptographically lock one-time challenge keys to it, while `inkan-op-sdk` (spawned only by `inkan-op serve` after verifying its parent executable) holds the warm 1Password desktop session. If you want ~30× faster raw local SQLite reads, see [ffsop](https://github.com/NavistAuLabs/ffsop).
+`inkan-op` stays hardened (`--options runtime`) so Inkan can cryptographically lock one-time challenge keys to it, while `inkan-op-sdk` (spawned only by `inkan-op serve` after verifying its parent executable) holds the warm 1Password desktop session. When **[ffsop](https://github.com/NavistAuLabs/ffsop)** is installed on `PATH`, `inkan-op read` and `inkan-op get` automatically fast-path through `ffsop` for ~30× faster local reads (set `INKAN_OP_NO_FFSOP=1` to force the SDK daemon).
 
 ## What a seal can tie down
 
