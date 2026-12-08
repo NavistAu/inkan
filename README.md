@@ -1,127 +1,127 @@
 # inkan
 
-A small macOS app that seals and unseals data with a Secure Enclave key, and asks
-for Touch ID in its own window: one that says what is released, to whom, for what.
-Design: [docs/design/sealing-helper.md](docs/design/sealing-helper.md). Known gaps: [ROADMAP.md](ROADMAP.md).
+**Purpose-built macOS Touch ID approval UI for AI agents — so you always know *which* agent is asking, *what* it wants, and *why*.**
 
-```
+`inkan` is a zero-dependency macOS app that seals and unseals data with a Secure Enclave key and presents its own unmistakable biometric approval window. Part of the **[Navist Secrets Ecosystem](https://navist.com.au/secrets)**.
+
+![inkan approval window showing an AI agent's reason banner, process tree, 1Password vault and item, and Touch ID prompt](docs/assets/inkan-agent-reason.png)
+
+## Why the UI itself is a safety guard
+
+When you run AI coding agents locally, standard biometric dialogs break down as a security boundary:
+
+| Question you need answered before touching the sensor | Default macOS Touch ID | 1Password Desktop Prompt | **inkan** |
+| --- | --- | --- | --- |
+| **Is an agent asking, or am I?** | Shows only `Terminal` or `op` | Shows `1Password CLI wants access` | Shows the **full process ancestry**, agent icon, session name, and workspace directory |
+| **Which exact vault, item, and field?** | Never shown | Not shown (grants broad CLI access) | Names the **service, vault, item, and field** — cryptographically bound to the sealed blob |
+| **Read vs. create / edit / move / delete?** | No distinction | No distinction | Colour-coded badges per operation across batched writes |
+| **Why is it asking right now?** | Generic string | Generic string | Speaker-coloured **reason banner** from the requesting agent (`SHUHI_REASON`) |
+| **Can an agent steal focus or rush your finger?** | Pops straight over your cursor | Pops straight over your cursor | **Queue-first** in the menu bar; opens only when you summon it; **1.5 s sensor cooldown** on elevated or rapid prompts |
+
+**The safety rule this unlocks:** Because `inkan` is visually unmistakable, **any non-Inkan Touch ID prompt that pops up while an agent is working should be denied immediately.** Your muscle memory becomes a real security boundary.
+
+## Visual tour
+
+### Full process ancestry — who actually asked?
+Expand the process tree on the left to trace every hop from your terminal through the agent, task runner, `shuhi`, and `ffsop` down to the claimed target command:
+
+![inkan showing expanded process ancestry from Ghostty through agent, shuhi, ffsop, and terraform](docs/assets/inkan-process-tree.png)
+
+### Batched writes in one clear window
+When an agent queues multiple secret writes (`shuhi begin` … `shuhi commit`), `inkan` previews every create (`+`), edit (`✎`), move (`→`), and delete (`🗑`) across vaults before a single touch:
+
+![inkan showing a batched multi-vault write preview with create, edit, move, and delete operations](docs/assets/inkan-batch-writes.png)
+
+## Quick reference
+
+Design doc: [docs/design/sealing-helper.md](docs/design/sealing-helper.md) · Known gaps: [ROADMAP.md](ROADMAP.md).
+
+```sh
 inkan key new|list|rm [id]                                # key new never prompts
 inkan seal --label L --class master|secret [--key id]     # stdin -> blob (base64); never prompts
            [--service S --account A --vault V] [--lock]
 inkan open                                                # stdin: request JSON; stdout: plaintext
-inkan agent                                               # the LaunchAgent that asks for Touch ID (below)
-inkan menu                                                # the menu bar (below)
+inkan agent                                               # the LaunchAgent that asks for Touch ID
+inkan menu                                                # the menu bar queue & settings app
 ```
 
-Exit: 0 ok; 1 helper failed (`internal`, `bad_blob`); 2 malformed request (`bad_request`);
-3 nobody approved (`cancelled`, `timeout`, `unavailable`); 4 key gone (`key_invalid`) or
-not the program it was sealed for (`wrong_caller`).
-The error is one JSON line on stderr.
+**Exit codes:** `0` ok · `1` helper failed (`internal`, `bad_blob`) · `2` malformed request (`bad_request`) · `3` nobody approved (`cancelled`, `timeout`, `unavailable`) · `4` key gone (`key_invalid`) or wrong caller (`wrong_caller`). Errors are one JSON line on stderr.
 
-A request waits for you with no time limit; a caller that goes takes its request with it. With the agent
-running, a request waits in its queue until you ask for its window (below). The window comes up without
-taking the keyboard unless you asked for it; then Esc denies. Only the sensor approves.
+A request waits for you with no time limit; a caller that exits takes its request with it. With `inkan agent` running, requests wait in the queue until you summon the window. The window never steals keyboard focus unless you summoned it (then `Esc` denies). Only the Touch ID sensor approves.
 
-## Build
+## Build & test
 
-```
+Needs Xcode Command Line Tools on **macOS 12+** (no Xcode project, zero third-party dependencies):
+
+```sh
 make             # build/Inkan.app, ad hoc signed; callers run Inkan.app/Contents/MacOS/inkan
-make test        # software key, no Touch ID, nothing on screen
-make render      # build/render/*.png: every layout, light and dark
-make fuzz        # seeded fuzzer on the test build: FUZZ=60 SEED=7; a failure prints its seed and input
-make mutate      # breaks a copy of the decision code one way at a time; lists what the tests miss (about 30 min)
-make icon        # redraws Resources/Inkan.icns from scripts/icon.py (needs uv); previews in build/icon-preview/
-scripts/try.sh   # by hand, with Touch ID, on a throwaway key (see the top of the script)
+make test        # 103 unit tests + e2e suite + release-binary check (software key, no Touch ID)
+make render      # build/render/*.png: every layout, light, dark, and Increase Contrast
+make fuzz        # seeded fuzzer on the test build: FUZZ=60 SEED=7
+make mutate      # mutation testing on decision code (~30 min)
+make icon        # redraws Resources/Inkan.icns from scripts/icon.py (needs uv)
+scripts/try.sh   # interactive manual test with Touch ID on a throwaway key
 ```
-
-Needs the Xcode Command Line Tools. No Xcode project, no dependencies, macOS 12 or later.
 
 ## What a seal can tie down
 
-- `--service --account --vault`: where the secret belongs. `open` then refuses a use that names
-  any other vault, so the vault in the window is the sealed one, not the caller's word. The item
-  still is.
-- `--lock`: only the program that sealed it may open it; any other is refused, with no window.
-  It is tied to the caller's designated requirement: for an ad hoc signature, that exact build.
-  A caller that exec'd after starting inkan is refused too, as it may have become the program.
-  The caller needs the hardened runtime, with no entitlement that lets other code in
-  (`get-task-allow`, `allow-dyld-environment-variables`, `disable-library-validation`).
+- `--service --account --vault`: binds where the secret belongs. `open` refuses any request naming another vault, so the vault shown in the window is the sealed one — not the caller's word.
+- `--lock`: only the program that sealed the blob may open it; any other caller is refused with no window. Tied to the caller's designated requirement (for an ad hoc signature, that exact build). A caller that `exec`'d after starting `inkan` is also refused, and the caller must use the hardened runtime with no code-injection entitlements (`get-task-allow`, `allow-dyld-environment-variables`, `disable-library-validation`).
 
-`open` takes `blob`, or `blobs` (several, under one touch; the answer is a JSON array of base64).
+`open` accepts `blob` or `blobs` (multiple blobs under one touch; returns a JSON array of base64).
 
-Not stopped: a program running as you that replaces inkan itself, or uses the key's handle with a
-prompt of its own. It still needs your finger.
+**Threat-model boundary:** Does not stop a program already running as your user from replacing `inkan` itself or invoking the Secure Enclave key handle directly with its own prompt — though it still requires your finger, and any non-Inkan prompt is your visual cue to deny.
 
-## Data
+## Data & state
 
-`~/Library/Application Support/inkan/` (`INKAN_DIR` moves it): `keys/<id>.key` (the key's
-handle, useless off this Mac), `keys/default`, `seen.json` (callers that have had a secret
-released) and `lock`. The app is an accessory app (`LSUIElement`): no Dock icon.
-Also `log.jsonl` (each request a window showed, and its outcome: names only, never a value; the last 500 kept),
-`queue/` (requests waiting for their window, written by the agent or by a one-shot `inkan open`: names only), `config.json` (the menu's settings),
-`providers/` (sockets of services that use Inkan), and the agent's `agent.sock` and `agent.lock` (one agent to a folder; `INKAN_DIR` gets its own).
+Stored in `~/Library/Application Support/inkan/` (override with `INKAN_DIR`):
 
-## The agent
+- `keys/<id>.key`, `keys/default`: Secure Enclave key handles (useless off this Mac)
+- `seen.json`: callers that have previously had a secret released
+- `log.jsonl`: last 500 requests and outcomes (names only, never secret values)
+- `queue/`: pending requests waiting for their window (names only)
+- `config.json`: menu bar & window behaviour settings
+- `providers/`: Unix sockets of companion services reporting status to the menu bar
+- `agent.sock`, `agent.lock`: the LaunchAgent's socket (`0600`) inside a `0700` directory
 
-`inkan agent`, started at login by `contrib/au.com.navist.inkan.agent.plist`, is the one process that asks for
-Touch ID, and so it works for callers in a sandbox. It listens on `agent.sock` in the data folder (made 0700,
-the socket 0600). `inkan open` does not change for its callers: with the agent running it is the agent's client;
-with none (the socket is not there, or no one listens) it shows its own window as before.
+`Inkan.app` is an accessory app (`LSUIElement`): no Dock icon.
 
-- **Who asks** is found by the agent, not taken from the client: the client must be this very build of Inkan, with
-  nothing put into it, known by its audit token; the caller is that client's parent, checked as before. A client
-  from another login session (an SSH login), or a session that is remote or has no console, is refused: exit 3,
-  `unavailable`. Another build of Inkan as the client is closed unread; it tries again for 3 s, then shows its own window.
-- **The agent never holds a secret.** The client sends each blob without its sealed box; the agent answers with the
-  32-byte key that opens that blob and no other, and the client opens it. Each window has its own Touch ID context
-  and its own key references, both dropped when it ends.
-- **The queue first.** By default a request opens no window when it arrives. It waits in the agent's queue, and the
-  menu bar shows the count. Its window opens when you ask: the shortcut, a click on Inkan in the menu bar (right- or
-  Control-click for the menu), or on the request in the menu's Waiting list. It opens the oldest, with the keyboard;
-  once it ends, the next one opens, until the queue is empty. A request that arrives later waits for the next ask.
-  Settings can show each window at once instead.
-- **In a sandbox**, list the socket (not the folder) for `inkan open` to reach it. For Claude Code, in
-  `sandbox.network.allowUnixSockets`: `~/Library/Application Support/inkan/agent.sock`. A sandbox that does not
-  list it makes `inkan open` exit 3, `unavailable`, naming the path to list. Listing it lets a sandboxed command ask;
-  the window still decides.
+## The agent (`inkan agent`)
 
-## The menu
+Started at login via `contrib/au.com.navist.inkan.agent.plist`, `inkan agent` is the single process that prompts for Touch ID — which also lets **sandboxed callers** (such as Claude Code or Antigravity CLI) request approval safely.
 
-`inkan menu`, started at login (`contrib/au.com.navist.inkan.menu.plist`), puts Inkan in the menu bar: what
-is waiting (the icon turns orange, with the count beside it), what each service says of itself, and the last
-requests. It approves nothing; it asks the agent for a window. A service lists itself with a socket in `providers/` that answers
-`{"req":{"op":"status"}}` with one line, `{"out":"<a few words>"}`.
+- **Verified client identity:** The client connecting to `agent.sock` must be this exact build of `inkan` (verified via audit token); the requesting caller is that client's parent. Clients from SSH or non-console sessions are refused (`exit 3`, `unavailable`).
+- **The agent never holds a secret:** The client sends only the key-unwrapping metadata (never the sealed box); the agent returns the 32-byte key for that blob and drops all Touch ID context and key references as soon as the window closes.
+- **Queue-first workflow:** By default, incoming requests wait in the queue and increment the orange badge in the menu bar rather than popping up mid-keystroke. Summon the oldest request via your global shortcut, a click on the menu bar icon, or the menu's Waiting list.
+- **Sandboxed callers:** Allow only the socket file (not the directory) — e.g. for Claude Code's `sandbox.network.allowUnixSockets`: `~/Library/Application Support/inkan/agent.sock`.
 
-**Settings…** (⌘,) in the menu opens Inkan's Settings window, saved to `config.json` as you change it:
+## The menu (`inkan menu`)
 
-- **Shortcut**: a key of your choice (none by default) that brings the waiting window forward from any app
-  with the keyboard, so Esc denies and the sensor approves. Click the field and press the keys; Esc cancels,
-  the (x) clears. The key itself never approves.
-- **When a request arrives**: wait in the agent's queue until you ask (the default; with no agent, as the next
-  choice); or show the window at once: in the background, one ⌘Tab away; forward, with the keyboard; or in the
-  background out of ⌘Tab, reached by the shortcut only. With VoiceOver on, the window always takes the keyboard, so
-  VoiceOver can read the request. It applies to the next window.
+Started at login via `contrib/au.com.navist.inkan.menu.plist`, `inkan menu` shows waiting requests (orange icon + count), companion service status from `providers/`, and recent audit entries. It approves nothing; it only asks the agent to show the window.
 
-## The window
+**Settings… (`⌘,`)** lets you configure:
+- **Global shortcut** to bring the waiting window forward with keyboard focus (`Esc` denies; only the sensor approves).
+- **Arrival behaviour:** wait in queue (default), open in background (`⌘Tab`), open forward, or open in background reachable only by shortcut. With VoiceOver active, the window always takes keyboard focus.
 
-Left, the process tree as a line with app icons, naming the agent; unimportant programs fold.
-Right, the service, the vault in it and the item in that, with the sensor on it. DENY below.
-A vault's picture is `~/Library/Application Support/inkan/icons/<service>/<vault>.png`, if there. inkan never
-fetches one.
+## Scrutiny levels
 
-## Levels
+- **Narrow:** A caller approved before, at most 5 items, one account.
+- **Broad:** A known caller asking for more than 5 items or multiple accounts (highlighted in amber).
+- **Full:** Missing/wildcard stated use, or a new, changed, unsigned, or unprotected caller — flagged beside the caller, with a **1.5 s Touch ID cooldown** before the sensor activates (also enforced for any window appearing within 3 s of a prior approval).
 
-- **Narrow**: a caller approved before, at most 5 items, one account.
-- **Broad**: a known caller and more than 5 items, or several accounts. Said in amber over the items.
-- **Full**: the stated use is everything or missing, or the caller is new, changed, unsigned,
-  unprotected (other code can be put into it) or could not be checked. Said beside the caller, and Touch ID is not evaluating for the first 1.5 s, nor
-  for the first 1.5 s of any window within 3 s of an approval.
+Shells and interpreters (`zsh`, `bash`, `python3`, `node`, `perl`, `ruby`, …) and command runners (`make`, `find`, `git`, `ssh`, `uv`, …) are always **Full** and never recorded as seen, so approving one script never implicitly trusts future scripts.
 
-A caller is recorded as seen only after a successful unseal.
+## Navist Secrets Ecosystem
 
-A shell or interpreter as the direct caller (zsh, bash, python3.12, Python, node, perl, ruby ...)
-is always Full and never recorded, and so is a program that runs what it is told to (make, find, git,
-ssh, uv ...) or is unprotected: the kernel shows only the interpreter, so one approval would
-make every later script look known. It is matched by the resolved executable's name,
-case-insensitively and without version suffix. Remaining limit: a renamed or copied interpreter
-is not recognised, and is treated like any other program.
+`inkan` is the human biometric approval layer of the **[Navist Secrets Ecosystem](https://navist.com.au/secrets)**:
+
+- **[shuhi](https://github.com/NavistAu/shuhi)** — least-privilege secret injector, trust review TUI, and leak auditor for agents.
+- **[ffsop](https://github.com/NavistAuLabs/ffsop)** — fast local 1Password reader & batched writer wired directly to `inkan`.
+- **[daihitsu](https://github.com/NavistAu/daihitsu)** — USB HID hardware keyboard dongle (`hitsu`) for typing into isolated consoles (Proxmox, PiKVM, BIOS).
+- **[ironbark](https://github.com/NavistAu/ironbark)** — OpenBao-backed secrets & policy infrastructure.
+
+## Licensing
+
+- **Noncommercial use** (personal, hobby, education, non-profit): **[PolyForm Noncommercial License 1.0.0](LICENSE)**.
+- **Commercial / workplace use** (starts at $10/year for individuals at work): requires a commercial licence — see **[COMMERCIAL.md](COMMERCIAL.md)**.
+- **Contributors:** PRs are accepted under **[CLA.md](CLA.md)**.

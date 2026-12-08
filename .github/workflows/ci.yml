@@ -1,0 +1,17 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Build & Test (macOS)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run unit, e2e, and release binary tests
+        run: make test
+      - name: Quick fuzz check
+        run: make fuzz FUZZ=10 SEED=1
