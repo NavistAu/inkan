@@ -15,3 +15,16 @@ jobs:
         run: make test
       - name: Quick fuzz check
         run: make fuzz FUZZ=10 SEED=1
+
+  adapter-op:
+    name: 1Password SDK Adapter (inkan-op)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: adapters/op/go.mod
+      - name: Test and build inkan-op
+        run: |
+          make test-op
+          make op

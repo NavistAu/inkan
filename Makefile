@@ -14,7 +14,7 @@ APP := build/Inkan.app
 FUZZ ?= 30
 SEED ?=
 
-.PHONY: all test render fuzz mutate icon clean
+.PHONY: all test render fuzz mutate icon op test-op clean
 all: $(APP)
 
 $(APP): $(SOURCES) Info.plist Resources/Inkan.icns
@@ -48,6 +48,16 @@ icon:
 
 mutate:
 	python3 -I scripts/mutate.py $(MUTATE)
+
+op:
+	mkdir -p build
+	cd adapters/op && go build -o ../../build/inkan-op .
+	codesign --force --options runtime --sign - build/inkan-op
+	cd adapters/op && go build -o ../../build/inkan-op-sdk .
+	codesign --force --sign - build/inkan-op-sdk
+
+test-op:
+	cd adapters/op && go vet -tags testing ./... && go test -v -tags testing ./...
 
 clean:
 	rm -rf build

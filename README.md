@@ -59,9 +59,26 @@ make test        # 103 unit tests + e2e suite + release-binary check (software k
 make render      # build/render/*.png: every layout, light, dark, and Increase Contrast
 make fuzz        # seeded fuzzer on the test build: FUZZ=60 SEED=7
 make mutate      # mutation testing on decision code (~30 min)
+make op          # build/inkan-op + build/inkan-op-sdk (official 1Password SDK adapter)
+make test-op     # test suite for adapters/op (fake Inkan + fake SDK, no Touch ID)
 make icon        # redraws Resources/Inkan.icns from scripts/icon.py (needs uv)
 scripts/try.sh   # interactive manual test with Touch ID on a throwaway key
 ```
+
+## Official 1Password SDK adapter (`adapters/op` → `inkan-op`)
+
+`adapters/op/` ships **`inkan-op`**, a lightweight Go bridge that uses 1Password's official Go SDK (`onepassword-sdk-go` desktop app integration) over a warm local daemon (`inkan-op serve`) so every read, write, and batched `shuhi commit` is gated by **Inkan** — with zero reverse-engineered SQLite code and without `op`'s per-command cold start or double-prompting:
+
+```sh
+make op                                              # builds build/inkan-op and build/inkan-op-sdk
+inkan-op serve --account "My Account"                # or install contrib/au.com.navist.inkan-op.serve.plist
+inkan-op connect                                     # one Inkan touch to connect 1Password desktop
+inkan-op read "op://Infra/cloudflare-api/token"      # reads through Inkan's agent-aware prompt
+inkan-op get  "op://Infra/cloudflare-api"            # item fields JSON
+inkan-op tool batch                                  # shuhi @tool batch protocol
+```
+
+`inkan-op` stays hardened (`--options runtime`) so Inkan can cryptographically lock one-time challenge keys to it, while `inkan-op-sdk` (spawned only by `inkan-op serve` after verifying its parent executable) holds the warm 1Password desktop session. If you want ~30× faster raw local SQLite reads, see [ffsop](https://github.com/NavistAuLabs/ffsop).
 
 ## What a seal can tie down
 
