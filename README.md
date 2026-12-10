@@ -2,7 +2,7 @@
 
 **Purpose-built macOS Touch ID approval UI for AI agents — so you always know *which* agent is asking, *what* it wants, and *why*.**
 
-`inkan` is a zero-dependency macOS app that seals and unseals data with a Secure Enclave key and presents its own unmistakable biometric approval window. Part of the **[Navist Secrets Ecosystem](https://navist.com.au/secrets)**.
+`inkan` is a zero-dependency macOS app that seals and unseals data with a Secure Enclave key and presents its own unmistakable biometric approval window. Part of the **[Navist Secrets Ecosystem](https://navist.com.au/case-studies/setec-astronomy)**.
 
 ![inkan approval window showing an AI agent's reason banner, process tree, 1Password vault and item, and Touch ID prompt](docs/assets/inkan-agent-reason.png)
 
@@ -130,7 +130,7 @@ Shells and interpreters (`zsh`, `bash`, `python3`, `node`, `perl`, `ruby`, …) 
 
 ## Navist Secrets Ecosystem
 
-`inkan` is the human biometric approval layer of the **[Navist Secrets Ecosystem](https://navist.com.au/secrets)**:
+`inkan` is the human biometric approval layer of the **[Navist Secrets Ecosystem](https://navist.com.au/case-studies/setec-astronomy)**:
 
 - **[shuhi](https://github.com/NavistAu/shuhi)** — least-privilege secret injector, trust review TUI, and leak auditor for agents.
 - **[ffsop](https://github.com/NavistAuLabs/ffsop)** — fast local 1Password reader & batched writer wired directly to `inkan`.
