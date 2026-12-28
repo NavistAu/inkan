@@ -1,16 +1,27 @@
 name: CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     name: Build & Test (macOS)
-    runs-on: macos-14
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Run unit, e2e, and release binary tests
         run: make test
       - name: Quick fuzz check
@@ -18,12 +29,17 @@ jobs:
 
   adapter-op:
     name: 1Password SDK Adapter (inkan-op)
-    runs-on: macos-14
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: adapters/op/go.mod
+          cache: true
+          cache-dependency-path: adapters/op/go.sum
       - name: Test and build inkan-op
         run: |
           make test-op
