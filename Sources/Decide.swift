@@ -25,6 +25,7 @@ struct ItemRow: Equatable {
     var item: String
     var field: String
     var kind: String? = nil   // its own kind of write in a mixed batch; nil is the request's verb
+    var detail: [DetailBlock]? = nil
 }
 
 struct Group: Equatable {
@@ -97,11 +98,15 @@ func groups(_ use: Use) -> [Group] {
     var out: [Group] = []
     for i in use.items {
         let g = Group(service: use.service ?? "", account: manyAccounts ? i.account : "", vault: i.vault, rows: [])
-        let row = ItemRow(item: i.item, field: i.field, kind: i.verb == use.verb ? nil : i.verb)
+        let row = ItemRow(item: i.item, field: i.field, kind: i.verb == use.verb ? nil : i.verb, detail: i.detail)
         guard let ix = out.firstIndex(where: { $0.place == g.place }) else { out.append(g); out[out.count - 1].rows = [row]; continue }
-        // An item's fields go on its one row.
-        if let k = out[ix].rows.firstIndex(where: { $0.item == row.item && $0.kind == row.kind && !$0.field.isEmpty && !row.field.isEmpty }) { out[ix].rows[k].field += ", " + row.field }
-        else { out[ix].rows.append(row) }
+        // An item's fields go on its one row, except items with detail stay distinct so each can be inspected cleanly.
+        if row.detail == nil,
+           let k = out[ix].rows.firstIndex(where: { $0.detail == nil && $0.item == row.item && $0.kind == row.kind && !$0.field.isEmpty && !row.field.isEmpty }) {
+            out[ix].rows[k].field += ", " + row.field
+        } else {
+            out[ix].rows.append(row)
+        }
     }
     return out
 }

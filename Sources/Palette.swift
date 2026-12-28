@@ -6,13 +6,24 @@ import AppKit
 
 struct Scheme {
     var panel, box, raised, text, secondary, accent, field, amber, red, ink, create, delete, move: UInt32
+    // Monokai-inspired syntax tokens and code/diff row fills (all >= 7:1 WCAG AAA against box & row fills).
+    var synKeyword, synString, synNumber, synComment, synKey: UInt32
+    var diffAddFill, diffDelFill, lineHighlightFill: UInt32
 }
 
 enum Palette {
-    static let dark = Scheme(panel: 0x1C1C1E, box: 0x2A2D34, raised: 0x3A404B, text: 0xF5F5F7, secondary: 0xC7C7CC, accent: 0x8FD3FF, field: 0xCFE8FF, amber: 0xFFD479, red: 0xFFB3AB, ink: 0xE8CCFF, create: 0xC8F0A0, delete: 0xFFD0B3, move: 0xA6F0E4)
-    static let light = Scheme(panel: 0xFFFFFF, box: 0xF2F2F4, raised: 0xE3E7EE, text: 0x1D1D1F, secondary: 0x48484D, accent: 0x0B4A75, field: 0x0B3F66, amber: 0x6B4300, red: 0x8C1D18, ink: 0x5A1E8C, create: 0x1E4D0C, delete: 0x7A2E00, move: 0x0A4F48)
-    static let darkContrast = Scheme(panel: 0x000000, box: 0x1C1C1E, raised: 0x3A404B, text: 0xFFFFFF, secondary: 0xFFFFFF, accent: 0xFFFFFF, field: 0xFFFFFF, amber: 0xFFD479, red: 0xFFB3AB, ink: 0xE8CCFF, create: 0xC8F0A0, delete: 0xFFD0B3, move: 0xA6F0E4)
-    static let lightContrast = Scheme(panel: 0xFFFFFF, box: 0xFFFFFF, raised: 0xE3E7EE, text: 0x000000, secondary: 0x000000, accent: 0x000000, field: 0x000000, amber: 0x6B4300, red: 0x8C1D18, ink: 0x4A1475, create: 0x1E4D0C, delete: 0x7A2E00, move: 0x0A4F48)
+    static let dark = Scheme(panel: 0x1C1C1E, box: 0x2A2D34, raised: 0x3A404B, text: 0xF5F5F7, secondary: 0xC7C7CC, accent: 0x8FD3FF, field: 0xCFE8FF, amber: 0xFFD479, red: 0xFFB3AB, ink: 0xE8CCFF, create: 0xC8F0A0, delete: 0xFFD0B3, move: 0xA6F0E4,
+                             synKeyword: 0xFFADD0, synString: 0xF2E58F, synNumber: 0xD9BCFF, synComment: 0xC4C6BA, synKey: 0x9BE8FF,
+                             diffAddFill: 0x1F3626, diffDelFill: 0x3A2126, lineHighlightFill: 0x253445)
+    static let light = Scheme(panel: 0xFFFFFF, box: 0xF2F2F4, raised: 0xE3E7EE, text: 0x1D1D1F, secondary: 0x48484D, accent: 0x0B4A75, field: 0x0B3F66, amber: 0x6B4300, red: 0x8C1D18, ink: 0x5A1E8C, create: 0x1E4D0C, delete: 0x7A2E00, move: 0x0A4F48,
+                              synKeyword: 0x940A42, synString: 0x594600, synNumber: 0x56208A, synComment: 0x45473E, synKey: 0x074F62,
+                              diffAddFill: 0xE6F4EA, diffDelFill: 0xFCE8E6, lineHighlightFill: 0xE8F0FE)
+    static let darkContrast = Scheme(panel: 0x000000, box: 0x1C1C1E, raised: 0x3A404B, text: 0xFFFFFF, secondary: 0xFFFFFF, accent: 0xFFFFFF, field: 0xFFFFFF, amber: 0xFFD479, red: 0xFFB3AB, ink: 0xE8CCFF, create: 0xC8F0A0, delete: 0xFFD0B3, move: 0xA6F0E4,
+                                     synKeyword: 0xFFADD0, synString: 0xF2E58F, synNumber: 0xD9BCFF, synComment: 0xD4D6CA, synKey: 0x9BE8FF,
+                                     diffAddFill: 0x16291B, diffDelFill: 0x2E161B, lineHighlightFill: 0x1A2838)
+    static let lightContrast = Scheme(panel: 0xFFFFFF, box: 0xFFFFFF, raised: 0xE3E7EE, text: 0x000000, secondary: 0x000000, accent: 0x000000, field: 0x000000, amber: 0x6B4300, red: 0x8C1D18, ink: 0x4A1475, create: 0x1E4D0C, delete: 0x7A2E00, move: 0x0A4F48,
+                                      synKeyword: 0x85083B, synString: 0x4E3D00, synNumber: 0x4A1475, synComment: 0x383A33, synKey: 0x064454,
+                                      diffAddFill: 0xEDF7EF, diffDelFill: 0xFDF0EE, lineHighlightFill: 0xEDF3FE)
 
     /// The render command sets this; in the app it follows the system setting.
     static var increaseContrastOverride: Bool?
@@ -38,6 +49,8 @@ enum Palette {
 
     static let panel = role(\.panel), box = role(\.box), raised = role(\.raised), field = role(\.field), text = role(\.text), secondary = role(\.secondary)
     static let accent = role(\.accent), amber = role(\.amber), red = role(\.red)
+    static let synKeyword = role(\.synKeyword), synString = role(\.synString), synNumber = role(\.synNumber), synComment = role(\.synComment), synKey = role(\.synKey)
+    static let diffAddFill = role(\.diffAddFill), diffDelFill = role(\.diffDelFill), lineHighlightFill = role(\.lineHighlightFill)
     /// A write: the words that say what changes, and the outline round it.
     static let ink = role(\.ink)
     static let deny = ns(0xA3122B), denyPressed = ns(0x7D0D20)
@@ -116,6 +129,15 @@ enum Palette {
             out.append(("\(name) text on raised", ratio(s.text, s.raised)))
             out.append(("\(name) field on raised", ratio(s.field, s.raised)))
             for (role, fg) in [("ink", s.ink), ("create", s.create), ("delete", s.delete), ("move", s.move)] { out.append(("\(name) \(role) on raised", ratio(fg, s.raised))) }
+            for (role, fg) in [("synKeyword", s.synKeyword), ("synString", s.synString), ("synNumber", s.synNumber), ("synComment", s.synComment), ("synKey", s.synKey)] {
+                out.append(("\(name) \(role) on box", ratio(fg, s.box)))
+                out.append(("\(name) \(role) on lineHighlightFill", ratio(fg, s.lineHighlightFill)))
+                out.append(("\(name) \(role) on diffAddFill", ratio(fg, s.diffAddFill)))
+                out.append(("\(name) \(role) on diffDelFill", ratio(fg, s.diffDelFill)))
+            }
+            out.append(("\(name) text on lineHighlightFill", ratio(s.text, s.lineHighlightFill)))
+            out.append(("\(name) create on diffAddFill", ratio(s.create, s.diffAddFill)))
+            out.append(("\(name) red on diffDelFill", ratio(s.red, s.diffDelFill)))
         }
         out.append(("white on deny", ratio(0xFFFFFF, 0xA3122B)))
         out.append(("white on ink", ratio(0xFFFFFF, 0x5B2391)))

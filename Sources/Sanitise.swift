@@ -46,3 +46,61 @@ func cleanReason(_ s: String) -> String? {
     let words = clean(spaced, max: .max).split(separator: " ").joined(separator: " ")
     return words.isEmpty ? nil : cut(words, maxReason)
 }
+
+/// Multi-line sanitiser for detail blocks and disk files: normalises CRLF/CR to LF, expands tabs to
+/// 4 spaces, strips control/bidi/format/invisible/surrogate/private/unassigned scalars, and caps
+/// combining marks at 2 in a row. Reports `strippedHidden == true` if any invisible or control
+/// characters were removed so Trojan Source tricks are surfaced visibly.
+func cleanMultiline(_ s: String, maxChars: Int = .max) -> (text: String, strippedHidden: Bool) {
+    var out = ""
+    var stripped = false
+    var marks = 2
+    let scalars = Array(s.unicodeScalars)
+    var i = 0
+    while i < scalars.count {
+        let u = scalars[i]
+        i += 1
+        if u == "\r" {
+            if i < scalars.count && scalars[i] == "\n" { i += 1 }
+            out.append("\n")
+            marks = 2
+            continue
+        }
+        if u == "\n" {
+            out.append("\n")
+            marks = 2
+            continue
+        }
+        if u == "\t" {
+            out.append("    ")
+            marks = 2
+            continue
+        }
+        if u.properties.isDefaultIgnorableCodePoint {
+            stripped = true
+            continue
+        }
+        switch u.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned:
+            stripped = true
+            continue
+        case _ where u == "\u{2800}" || u == "\u{FFFC}":
+            stripped = true
+            out.unicodeScalars.append(" ")
+            marks = 2
+        case .spaceSeparator:
+            out.unicodeScalars.append(" ")
+            marks = 2
+        case .nonspacingMark, .spacingMark, .enclosingMark:
+            marks += 1
+            if marks <= 2 { out.unicodeScalars.append(u) } else { stripped = true }
+        default:
+            out.unicodeScalars.append(u)
+            marks = 0
+        }
+    }
+    guard maxChars < .max else { return (out, stripped) }
+    let chars = Array(out)
+    guard chars.count > maxChars else { return (out, stripped) }
+    return (String(chars[..<max(0, maxChars - 1)]) + "…", stripped)
+}

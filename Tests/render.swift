@@ -8,6 +8,8 @@ struct Scenario {
     var model: PanelModel
     var error: ErrorState?
     var contrast = false
+    var detailBlocks: [VerifiedBlock]? = nil
+    var detailSelected: Int? = nil
 }
 
 private func caller(path: String = "/Users/me/.local/bin/ffsop", chain: [(String, Bool)] = [("Hammerspoon", false), ("shuhi", false), ("ffsop", false)],
@@ -113,6 +115,56 @@ func scenarios() -> [Scenario] {
         s("42-batch-three-deletes", use([i(my, "Private", "npm-publish-old", "delete the item", "delete"), i(my, "Private", "pypi-2024", "delete the item", "delete"),
                                          i(my, "Private", "hitsu-test", "delete password", "delete")], forName: "ffsop", verb: "write"), caller(), known),
         s("39-reason-short-tree", use([i(my, "Private", "hitsu-test", "password")], forName: nil, reason: "rotate the test key"), caller(chain: [("Ghostty", false), ("ffsop", false)]), known),
+        // Item detail companion window: kit-lint exemption with Monokai syntax highlighting & disk verification.
+        {
+            let kitCaller = Caller(pid: 1, start: 1, path: "/usr/bin/python3.13", signature: .valid(cdhash: "3f9c1d6a0b7e45c2a8d90e3b6f12c4e5a7b8e21a", adHoc: true, team: nil),
+                                   chain: [ChainLink(name: "agy", path: "/Applications/Antigravity.app/Contents/MacOS/agy", interpreter: false, session: "agy", place: "~/ws/infra"),
+                                           ChainLink(name: "python3.13", path: "/usr/bin/python3.13", interpreter: true, script: "kit-lint")], verified: true)
+            let stub: [DetailBlock] = [.prose(title: nil, text: "placeholder")]
+            let kitUse = Use(verb: "sign", service: "kit-lint", items: [
+                Item(account: "", vault: "svc.backup", item: "svc.backup/kit.yaml", field: "core.unmigrated-kit (exp 2027-03-15)", detail: stub),
+                Item(account: "", vault: "svc.openbao", item: "svc.openbao/kit.yaml", field: "core.unmigrated-kit (exp 2027-03-15)", detail: stub),
+                Item(account: "", vault: "svc.openbao", item: "svc.openbao/roles/bao-agent/tasks/main.yaml", field: "core.fn-role-kit-root (exp 2027-03-15)", detail: stub),
+            ], everything: false, forName: "kit-lint approve", command: [], reason: "Sign 3 kit-lint exemptions for moving shellspec bin tests into unmigrated svc.backup and svc.openbao")
+            let verified: [VerifiedBlock] = [
+                VerifiedBlock(title: "Exemption", trust: .caller, strippedHidden: false, content: .kv([
+                    KVEntry(key: "Rule", value: "core.unmigrated-kit"),
+                    KVEntry(key: "Expires", value: "2027-03-15"),
+                    KVEntry(key: "Reason", value: "Temporary exemption prior to svc.backup migration")
+                ])),
+                VerifiedBlock(title: "File Context", trust: .verified("Verified on disk (SHA-256)"), strippedHidden: false,
+                              content: .file(canonicalPath: "~/ws/infra/svc.backup/kit.yaml", lines: [
+                                  VerifiedFileLine(number: 11, text: "service:", highlighted: false),
+                                  VerifiedFileLine(number: 12, text: "  name: \"svc.backup\"", highlighted: false),
+                                  VerifiedFileLine(number: 13, text: "  # kit-lint:allow core.unmigrated-kit exp=2027-03-15", highlighted: true),
+                                  VerifiedFileLine(number: 14, text: "  legacy: true", highlighted: false),
+                                  VerifiedFileLine(number: 15, text: "  retries: 3", highlighted: false)
+                              ])),
+                VerifiedBlock(title: "Change", trust: .verified("Matches disk (after)"), strippedHidden: false,
+                              content: .diff(canonicalPath: "~/ws/infra/svc.backup/kit.yaml", lines: [
+                                  VerifiedDiffLine(kind: .hunkHeader, text: "@@ -11,4 +11,5 @@"),
+                                  VerifiedDiffLine(kind: .context, text: "   name: \"svc.backup\""),
+                                  VerifiedDiffLine(kind: .add, text: "+  # kit-lint:allow core.unmigrated-kit exp=2027-03-15"),
+                                  VerifiedDiffLine(kind: .remove, text: "-  legacy: false"),
+                                  VerifiedDiffLine(kind: .add, text: "+  legacy: true")
+                              ]))
+            ]
+            return Scenario(name: "43-detail-kit-lint", model: panelModel(headers: [master], use: kitUse, caller: kitCaller, status: .script),
+                            detailBlocks: verified, detailSelected: 0)
+        }(),
+        {
+            let stub: [DetailBlock] = [.prose(title: nil, text: "placeholder")]
+            let u = use([Item(account: my, vault: "Infra", item: "kit.yaml", field: "core.unmigrated-kit", detail: stub)], forName: "kit-lint", verb: "sign")
+            let mismatch: [VerifiedBlock] = [
+                VerifiedBlock(title: "File Context", trust: .mismatch("SHA-256 mismatch"), strippedHidden: true,
+                              content: .file(canonicalPath: "~/ws/infra/svc.backup/kit.yaml", lines: [
+                                  VerifiedFileLine(number: 12, text: "  name: \"svc.backup\"", highlighted: false),
+                                  VerifiedFileLine(number: 13, text: "  legacy: true # unexpected edit", highlighted: true)
+                              ]))
+            ]
+            return Scenario(name: "44-detail-mismatch-contrast", model: panelModel(headers: [master], use: u, caller: caller(), status: known),
+                            contrast: true, detailBlocks: mismatch, detailSelected: 0)
+        }(),
     ]
 }
 
@@ -133,11 +185,19 @@ func renderPNG(_ s: Scenario, dark: Bool) -> Data {
     let panel = PanelView(model: s.model, authView: Glyph(frame: NSRect(x: 0, y: 0, width: 64, height: 64)), target: nil, cancel: nil, error: s.error, treeOpen: s.name.hasPrefix("24-") || s.name.hasPrefix("38-"))
     if s.name.hasPrefix("02-") { panel.countdown = 0.4 }
     if s.name.hasPrefix("08-") { panel.arming = 1.1 }
+    if let sel = s.detailSelected { panel.selectedIndex = sel }
     let margin: CGFloat = 24
-    let wrap = FillView(frame: NSRect(x: 0, y: 0, width: panel.frame.width + 2 * margin, height: panel.frame.height + 2 * margin))
+    let extraW: CGFloat = s.detailBlocks != nil ? detailGap + detailWidth : 0
+    let wrap = FillView(frame: NSRect(x: 0, y: 0, width: panel.frame.width + extraW + 2 * margin, height: panel.frame.height + 2 * margin))
     wrap.fill = NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.45, alpha: 1) : NSColor(white: 0.75, alpha: 1) }
     panel.frame.origin = NSPoint(x: margin, y: margin)
     wrap.addSubview(panel)
+    if let blocks = s.detailBlocks, let sel = s.detailSelected, panel.flatItems.indices.contains(sel) {
+        let header = DetailHeaderState(itemTitle: panel.flatItems[sel].item, index: sel, total: panel.flatItems.count, hasDetail: true)
+        let dv = DetailView(header: header, blocks: blocks, width: detailWidth, height: max(360, panel.frame.height), onPrev: {}, onNext: {}, onClose: {})
+        dv.frame.origin = NSPoint(x: panel.frame.maxX + detailGap, y: margin)
+        wrap.addSubview(dv)
+    }
     wrap.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     wrap.layoutSubtreeIfNeeded()
     let scale = 2

@@ -148,6 +148,54 @@ final class SpeechTail: FlippedView {
 /// Marks the content column's icons, the service's, the vaults' and the items': all one size in a window.
 let contentIcon = NSUserInterfaceItemIdentifier("content-icon")
 
+/// Clickable and selectable container for an item row (used in both single-item and multi-item layouts).
+final class ItemRowView: FillView {
+    let index: Int
+    let hasDetail: Bool
+    var onClick: ((Int) -> Void)?
+    private var chevron: NSTextField?
+    var isSelected: Bool = false {
+        didSet {
+            fill = isSelected ? Palette.lineHighlightFill : nil
+            border = isSelected ? Palette.accent : nil
+            borderWidth = isSelected ? (Palette.increaseContrast ? 2 : 1.5) : 0
+            chevron?.textColor = isSelected ? Palette.accent : Palette.secondary
+            needsDisplay = true
+        }
+    }
+
+    init(frame: NSRect, index: Int, hasDetail: Bool) {
+        self.index = index
+        self.hasDetail = hasDetail
+        super.init(frame: frame)
+        radius = 8
+        borderWidth = 0
+        if hasDetail {
+            let c = NSTextField(labelWithAttributedString: attr("›", ui(20, .semibold), Palette.secondary))
+            c.sizeToFit()
+            c.frame.origin = NSPoint(x: frame.width - c.frame.width - 8, y: (frame.height - c.frame.height) / 2 - 1)
+            c.setAccessibilityHidden(true)
+            addSubview(c)
+            chevron = c
+            setAccessibilityElement(true)
+            setAccessibilityRole(.button)
+            setAccessibilityHelp("Has details. Press Space to inspect.")
+        } else {
+            setAccessibilityElement(false)
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func mouseUp(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if hasDetail, bounds.contains(p) {
+            onClick?(index)
+        } else {
+            super.mouseUp(with: event)
+        }
+    }
+}
+
 struct ErrorState {
     var short: String
     var fix: String
@@ -168,6 +216,21 @@ final class PanelView: FillView {
     private var inkTop: CGFloat = 0
     /// Called when the tree opened or closed and the panel has a new height.
     var onResize: (() -> Void)?
+    /// Flattened display order of item rows across all groups.
+    private(set) var flatItems: [ItemRow] = []
+    private var rowViews: [ItemRowView] = []
+    private weak var listScrollView: NSScrollView?
+    /// Fired when the user clicks a row that has details.
+    var onSelectRow: ((Int) -> Void)?
+    /// Currently selected/inspected item index, if any.
+    var selectedIndex: Int? {
+        didSet {
+            for rv in rowViews { rv.isSelected = (rv.index == selectedIndex) }
+            if let idx = selectedIndex, let rv = rowViews.first(where: { $0.index == idx }), let sv = listScrollView {
+                sv.documentView?.scrollToVisible(rv.frame.insetBy(dx: 0, dy: -8))
+            }
+        }
+    }
 
     /// The line over the bar in a prompt's last seconds, 0 to 1 of the time left; nil hides it.
     var countdown: Double? { didSet { placeBar() } }
@@ -304,16 +367,23 @@ final class PanelView: FillView {
         if single, let g = model.groups.first, let r = g.rows.first {
             if !g.service.isEmpty { y = serviceLine(g, y, in: content, w) }
             if !g.vault.isEmpty { y = vaultLine(g, g.service.isEmpty ? 0 : 1, y, in: content, w) }
-            let s = size, x: CGFloat = 16 + (g.vault.isEmpty ? 30 : 60), tx = x + s + 14, tw = w - tx - 14 - sensor
+            let hasDetail = r.detail != nil
+            let chevronW: CGFloat = hasDetail ? 26 : 0
+            let s = size, x: CGFloat = 16 + (g.vault.isEmpty ? 30 : 60), tx = x + s + 14, tw = w - tx - 14 - sensor - chevronW
             var parts = [wrapped(attr(r.item, ui(24, .bold), Palette.text), x: tx, y: 0, width: tw)]
             if !r.field.isEmpty { parts.append(wrapped(attr(r.field, ui(18), fieldColour(r)), x: tx, y: 0, width: tw, limit: 120)) }
             let th = parts.reduce(0) { $0 + $1.frame.height }
             h = max(100, th + 28)
+            let rv = ItemRowView(frame: NSRect(x: 6, y: 6, width: w - 14 - sensor - 6, height: h - 12), index: 0, hasDetail: hasDetail)
+            rv.onClick = { [weak self] idx in self?.onSelectRow?(idx) }
+            box.addSubview(rv)
+            flatItems.append(r)
+            rowViews.append(rv)
             let icon = itemIcon(r, s)
-            icon.frame.origin = NSPoint(x: x, y: (h - s) / 2)
-            box.addSubview(icon)
-            var ty = (h - th) / 2
-            for p in parts { p.frame.origin.y = ty; ty += p.frame.height; box.addSubview(p) }
+            icon.frame.origin = NSPoint(x: x - 6, y: (rv.frame.height - s) / 2)
+            rv.addSubview(icon)
+            var ty = (rv.frame.height - th) / 2
+            for p in parts { p.frame.origin.x -= 6; p.frame.origin.y = ty; ty += p.frame.height; rv.addSubview(p) }
         } else {
             let heads = Set(model.groups.map { [$0.service, $0.account] })
             if heads.count == 1, let g = model.groups.first, !g.service.isEmpty { y = serviceLine(g, y, in: content, w) }
@@ -336,16 +406,25 @@ final class PanelView: FillView {
                 last = [g.service, g.account]
                 if !g.vault.isEmpty { dy = vaultLine(g, 0, dy, in: doc, lw) }
                 for r in g.rows {
+                    let rowIdx = flatItems.count
+                    let hasDetail = r.detail != nil
+                    let chevronW: CGFloat = hasDetail ? 24 : 0
                     let s = size, x: CGFloat = g.vault.isEmpty ? 16 : 62, tx = x + s + 12
                     let a = attr(r.item, ui(18, .bold), Palette.text)
                     if !r.field.isEmpty { a.append(attr("  " + r.field, ui(16), fieldColour(r))) }
-                    let t = wrapped(a, x: tx, y: 0, width: lw - tx, limit: scrolls ? .greatestFiniteMagnitude : maxTextHeight)
+                    let t = wrapped(a, x: tx, y: 0, width: lw - tx - chevronW, limit: scrolls ? .greatestFiniteMagnitude : maxTextHeight)
                     let rh = max(s + 2 * rowPad, t.frame.height + 10)
+                    let rv = ItemRowView(frame: NSRect(x: 8, y: dy, width: lw - 8, height: rh), index: rowIdx, hasDetail: hasDetail)
+                    rv.onClick = { [weak self] idx in self?.onSelectRow?(idx) }
                     let icon = itemIcon(r, s)
-                    icon.frame.origin = NSPoint(x: x, y: dy + (rh - s) / 2)
-                    t.frame.origin.y = dy + (rh - t.frame.height) / 2
-                    doc.addSubview(icon)
-                    doc.addSubview(t)
+                    icon.frame.origin = NSPoint(x: x - 8, y: (rh - s) / 2)
+                    t.frame.origin.x -= 8
+                    t.frame.origin.y = (rh - t.frame.height) / 2
+                    rv.addSubview(icon)
+                    rv.addSubview(t)
+                    doc.addSubview(rv)
+                    flatItems.append(r)
+                    rowViews.append(rv)
                     dy += rh
                 }
             }
@@ -360,6 +439,7 @@ final class PanelView: FillView {
                 sv.documentView = doc
                 sv.setAccessibilityLabel("Items, scrolls")
                 box.addSubview(sv)
+                listScrollView = sv
                 h = sv.frame.height + 16
             } else {
                 doc.frame.origin.y = 8

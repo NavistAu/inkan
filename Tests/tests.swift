@@ -60,6 +60,7 @@ func registerTests() {
     registerLayoutTests()
     registerHardeningTests()
     registerAgentTests()
+    registerDetailTests()
 }
 
 // MARK: sanitising
@@ -572,7 +573,7 @@ func outcomeName(_ r: Result<Data, Fail>) -> String {
 func registerPromptTests() {
     test("contrast: every text colour is at least 7:1 on its panel and box") {
         for (name, ratio) in Palette.contrastPairs() { check(ratio >= 7.0, "\(name) is \(ratio):1") }
-        check(Palette.contrastPairs().count == 102, "all pairs covered")
+        check(Palette.contrastPairs().count == 194, "all pairs covered")
     }
     test("the verb: each kind of write has its own symbol and colour, at a read's size; a read has none") {
         func model(_ verb: String?, _ items: [Item] = [item(1)]) -> PanelModel {

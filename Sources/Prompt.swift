@@ -15,6 +15,7 @@ let countdownSeconds: TimeInterval = 10
 
 final class PromptWindow: NSWindow {
     var onCancel: (() -> Void)?
+    var onNav: ((DetailNavAction) -> Void)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override func cancelOperation(_ sender: Any?) { onCancel?() }
@@ -24,6 +25,13 @@ final class PromptWindow: NSWindow {
             return true
         }
         return super.performKeyEquivalent(with: event)
+    }
+    override func keyDown(with event: NSEvent) {
+        if let action = mapDetailKey(event) {
+            onNav?(action)
+            return
+        }
+        super.keyDown(with: event)
     }
 }
 
@@ -87,6 +95,11 @@ final class Prompt: NSObject {
     private let ctx = LAContext()
     private var window: PromptWindow?
     private var panel: PanelView?
+    private var detailWindow: DetailWindow?
+    private var detailView: DetailView?
+    private var selectedIndex: Int?
+    private var detailCache: [Int: [VerifiedBlock]] = [:]
+    private var activeDetailToken = 0
     private var outcome: Result<Data, Fail>?
     private var started = false
     private var approved = false
@@ -186,10 +199,17 @@ final class Prompt: NSObject {
     private func showPanel(glyph: NSView, error: ErrorState?) {
         let p = PanelView(model: model, authView: glyph, target: self, cancel: #selector(cancelClicked), error: error)
         p.arming = delay < 1 || error != nil ? nil : delay
-        p.onResize = { [weak self] in if let self, let w = self.window, let p = self.panel { self.resize(w, to: p.frame.size) } }
+        p.onResize = { [weak self] in
+            if let self, let w = self.window, let p = self.panel {
+                self.resize(w, to: p.frame.size)
+                self.repositionDetailWindow()
+            }
+        }
+        p.onSelectRow = { [weak self] idx in self?.toggleDetail(for: idx) }
         panel = p
         guard !offscreen else { return }
         if let w = window {
+            closeDetailWindow()
             w.contentView = p
             w.makeFirstResponder(p.request)
             resize(w, to: p.frame.size)
@@ -207,7 +227,147 @@ final class Prompt: NSObject {
         w.isReleasedWhenClosed = false
         w.contentView = p
         w.onCancel = { [weak self] in self?.cancel() }
+        w.onNav = { [weak self] action in self?.handleNav(action) }
         window = w
+    }
+
+    // MARK: detail companion window
+
+    private func handleNav(_ action: DetailNavAction) {
+        guard outcome == nil, errorUntil == nil, let items = panel?.flatItems, !items.isEmpty else { return }
+        let isOpen = detailWindow?.isVisible == true
+        switch action {
+        case .close:
+            closeDetailWindow()
+        case .pageUp:
+            if isOpen { detailView?.scrollPage(down: false) }
+        case .pageDown:
+            if isOpen { detailView?.scrollPage(down: true) }
+        case .next:
+            let next = selectedIndex.map { min(items.count - 1, $0 + 1) } ?? 0
+            selectedIndex = next
+            panel?.selectedIndex = next
+            if isOpen { openDetail(for: next) }
+        case .prev:
+            let prev = selectedIndex.map { max(0, $0 - 1) } ?? 0
+            selectedIndex = prev
+            panel?.selectedIndex = prev
+            if isOpen { openDetail(for: prev) }
+        case .open:
+            let idx = selectedIndex ?? items.firstIndex(where: { $0.detail != nil }) ?? 0
+            selectedIndex = idx
+            panel?.selectedIndex = idx
+            if items[idx].detail != nil || isOpen { openDetail(for: idx) }
+        case .toggle:
+            if let idx = selectedIndex {
+                if isOpen { closeDetailWindow() }
+                else if items[idx].detail != nil { openDetail(for: idx) }
+            } else if let first = items.firstIndex(where: { $0.detail != nil }) {
+                selectedIndex = first
+                panel?.selectedIndex = first
+                openDetail(for: first)
+            }
+        }
+    }
+
+    private func toggleDetail(for index: Int) {
+        guard outcome == nil, errorUntil == nil else { return }
+        if detailWindow?.isVisible == true, selectedIndex == index {
+            closeDetailWindow()
+            return
+        }
+        selectedIndex = index
+        panel?.selectedIndex = index
+        openDetail(for: index)
+    }
+
+    private func openDetail(for index: Int) {
+        guard !offscreen, let w = window, let items = panel?.flatItems, items.indices.contains(index) else { return }
+        let item = items[index]
+        let header = DetailHeaderState(itemTitle: item.item, index: index, total: items.count, hasDetail: item.detail != nil)
+        let sf = (w.screen ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let targetH = max(360, min(w.frame.height, sf.height - 40))
+
+        func render(_ blocks: [VerifiedBlock]?) {
+            let v = DetailView(header: header, blocks: blocks, width: detailWidth, height: targetH,
+                               onPrev: { [weak self] in self?.handleNav(.prev) },
+                               onNext: { [weak self] in self?.handleNav(.next) },
+                               onClose: { [weak self] in self?.closeDetailWindow() })
+            self.detailView = v
+            if let dw = self.detailWindow {
+                dw.contentView = v
+            } else {
+                let dw = DetailWindow(contentRect: NSRect(x: 0, y: 0, width: detailWidth, height: targetH),
+                                      styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+                dw.title = "Item details"
+                dw.titlebarAppearsTransparent = true
+                dw.titleVisibility = .hidden
+                for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { dw.standardWindowButton(b)?.isHidden = true }
+                dw.isReleasedWhenClosed = false
+                dw.level = .screenSaver
+                dw.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+                dw.contentView = v
+                dw.onCancel = { [weak self] in self?.cancel() }
+                dw.onNav = { [weak self] action in self?.handleNav(action) }
+                self.detailWindow = dw
+                w.addChildWindow(dw, ordered: .above)
+            }
+            self.repositionDetailWindow()
+            self.detailWindow?.orderFrontRegardless()
+        }
+
+        activeDetailToken += 1
+        let token = activeDetailToken
+        guard let rawBlocks = item.detail else {
+            render(nil)
+            return
+        }
+        if let cached = detailCache[index] {
+            render(cached)
+            announceDetail(itemTitle: item.item, blocks: cached)
+            return
+        }
+        render(nil)
+        verifyBlocksAsync(rawBlocks) { [weak self] verified in
+            guard let self, self.outcome == nil, self.activeDetailToken == token, self.detailWindow?.isVisible == true else { return }
+            self.detailCache[index] = verified
+            render(verified)
+            self.announceDetail(itemTitle: item.item, blocks: verified)
+        }
+    }
+
+    private func announceDetail(itemTitle: String, blocks: [VerifiedBlock]) {
+        guard let dw = detailWindow else { return }
+        let summary: String
+        if let bad = blocks.first(where: { if case .mismatch = $0.trust { return true }; return false }),
+           case .mismatch(let why) = bad.trust {
+            summary = "Warning: \(why)."
+        } else if blocks.contains(where: { if case .verified = $0.trust { return true }; return false }) {
+            summary = "Verified on disk."
+        } else {
+            summary = "From caller."
+        }
+        NSAccessibility.post(element: dw, notification: .announcementRequested,
+                             userInfo: [.announcement: "Showing details for \(itemTitle). \(summary)", .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    }
+
+    private func repositionDetailWindow() {
+        guard let w = window, let dw = detailWindow else { return }
+        let sf = (w.screen ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let (newMain, newDetail) = dockFrames(main: w.frame, detailSize: NSSize(width: detailWidth, height: w.frame.height), visible: sf)
+        if newMain.origin != w.frame.origin { w.setFrameOrigin(newMain.origin) }
+        dw.setFrame(newDetail, display: true)
+    }
+
+    private func closeDetailWindow() {
+        activeDetailToken += 1
+        if let dw = detailWindow {
+            window?.removeChildWindow(dw)
+            dw.orderOut(nil)
+            dw.close()
+        }
+        detailWindow = nil
+        detailView = nil
     }
 
     @objc private func cancelClicked() { cancel() }
@@ -225,14 +385,17 @@ final class Prompt: NSObject {
             .allSatisfy { p in NSScreen.screens.contains { $0.frame.contains(p) } }
     }
 
-    /// True if another program's window lies over ours. Apple's own system programs, which nothing else can draw in,
-    /// do not count (the cursor, VoiceOver).
+    /// True if another program's window lies over ours (either the main panel or an open detail drawer).
+    /// Apple's own system programs, which nothing else can draw in, do not count (the cursor, VoiceOver).
     private func covered() -> Bool {
-        guard let w = window, w.windowNumber > 0,
-              let list = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], CGWindowID(w.windowNumber)) as? [[String: Any]] else { return false }
         let top = NSScreen.screens.first?.frame.maxY ?? 0   // the window list counts down from the first screen's top
-        let f = CGRect(x: w.frame.minX, y: top - w.frame.maxY, width: w.frame.width, height: w.frame.height)
-        return coveredBy(list, f) { procPath($0)?.hasPrefix("/System/") == true }
+        func isCovered(_ win: NSWindow?) -> Bool {
+            guard let w = win, w.isVisible, w.windowNumber > 0,
+                  let list = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], CGWindowID(w.windowNumber)) as? [[String: Any]] else { return false }
+            let f = CGRect(x: w.frame.minX, y: top - w.frame.maxY, width: w.frame.width, height: w.frame.height)
+            return coveredBy(list, f) { procPath($0)?.hasPrefix("/System/") == true }
+        }
+        return isCovered(window) || isCovered(detailWindow)
     }
 
     func cancel() {
@@ -325,6 +488,7 @@ final class Prompt: NSObject {
     // MARK: leaving
 
     private func teardown(_ app: NSApplication) {
+        closeDetailWindow()
         // Detach the fingerprint view before the window goes: it is drawn by another process.
         window?.contentView = NSView()
         window?.orderOut(nil)

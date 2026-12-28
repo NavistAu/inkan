@@ -135,6 +135,26 @@ private func requestObject(_ r: Rng) -> [String: Any] {
             if r.chance(60) { d["account"] = field(r, nasty(r)) }
             if r.chance(60) { d["field"] = field(r, nasty(r)) }
             if r.chance(20) { d["verb"] = field(r, r.pick(verbs + ["", "Move"])) }
+            if r.chance(15) {
+                let kind = r.pick(["kv", "prose", "file", "diff", "bogus"])
+                var blk: [String: Any] = ["type": kind]
+                if r.chance(50) { blk["title"] = field(r, nasty(r, upTo: 80)) }
+                switch kind {
+                case "kv":
+                    blk["entries"] = [["key": field(r, nasty(r)), "value": field(r, nasty(r, upTo: 120))]]
+                case "prose":
+                    blk["text"] = field(r, nasty(r, upTo: 200))
+                case "file":
+                    blk["path"] = field(r, r.pick(["/tmp/does-not-exist.yaml", "relative.yaml", "/dev/null"]))
+                    blk["start_line"] = r.pick([0, 1, 10])
+                    blk["end_line"] = r.pick([1, 20, 250])
+                case "diff":
+                    blk["text"] = field(r, "@@ -1,1 +1,1 @@\n-" + nasty(r, upTo: 40) + "\n+" + nasty(r, upTo: 40) + "\n")
+                    if r.chance(40) { blk["path"] = "/tmp/does-not-exist.yaml"; blk["anchor"] = r.pick(["before", "after", "other"]) }
+                default: break
+                }
+                d["detail"] = [blk]
+            }
             if r.chance(3) { d["surprise"] = 1 }
             return d
         })
