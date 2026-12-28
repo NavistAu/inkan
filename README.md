@@ -2,35 +2,61 @@
 
 **Purpose-built macOS Touch ID approval UI for AI agents — so you always know *which* agent is asking, *what* it wants, and *why*.**
 
-`inkan` is a zero-dependency macOS app that seals and unseals data with a Secure Enclave key and presents its own unmistakable biometric approval window. Part of the **[Navist Secrets Ecosystem](https://navist.com.au/case-studies/setec-astronomy)**.
+`inkan` is a zero-dependency macOS app that seals and unseals data with a Secure Enclave key and presents its own unmistakable biometric approval window. Built by **[Navist](https://navist.com.au)** as the human approval layer of the **[Navist Secrets Ecosystem](https://navist.com.au/case-studies/setec-astronomy)** (alongside **[shuhi](https://github.com/NavistAu/shuhi)**, **[ffsop](https://github.com/NavistAuLabs/ffsop)**, **[daihitsu](https://github.com/NavistAuLabs/daihitsu)**, **[ironbark](https://github.com/NavistAu/ironbark)**, and our OpenBao/Vault engines).
 
-![inkan approval window showing an AI agent's reason banner, process tree, 1Password vault and item, and Touch ID prompt](docs/assets/inkan-agent-reason.png)
+![Anatomy of an inkan approval window with numbered callouts explaining the reason banner, process ancestry tree, bound vault and item, biometric-only Touch ID sensor, and unconditional DENY bar](docs/assets/inkan-ui-anatomy.png)
 
 ## Why the UI itself is a safety guard
 
-When you run AI coding agents locally, standard biometric dialogs break down as a security boundary:
+When you run AI coding agents locally, standard biometric dialogs break down as a security boundary. Here is what you actually see on macOS when an agent requests a secret through a terminal or `tmux`:
+
+| Default macOS Touch ID | 1Password Desktop Prompt |
+| :---: | :---: |
+| ![Default macOS Touch ID dialog showing only swift-frontend trying to unlock vault Infra](docs/assets/compare-macos-touchid.png) | ![1Password Desktop prompt showing only Allow tmux to get CLI access](docs/assets/compare-1password-touchid.png) |
+| Names only the leaf binary (`swift-frontend` / `Terminal`) — zero idea *which* agent or *which* item, and pops straight over your cursor. | Blames `tmux`, grants broad CLI access without naming the vault, item, or reason, and steals focus mid-keystroke. |
 
 | Question you need answered before touching the sensor | Default macOS Touch ID | 1Password Desktop Prompt | **inkan** |
 | --- | --- | --- | --- |
-| **Is an agent asking, or am I?** | Shows only `Terminal` or `op` | Shows `1Password CLI wants access` | Shows the **full process ancestry**, agent icon, session name, and workspace directory |
+| **Is an agent asking, or am I?** | Shows only `Terminal` or leaf binary | Shows `Allow tmux to get CLI access` | Shows the **full process ancestry**, agent icon, session name, and workspace directory |
 | **Which exact vault, item, and field?** | Never shown | Not shown (grants broad CLI access) | Names the **service, vault, item, and field** — cryptographically bound to the sealed blob |
 | **Read vs. create / edit / move / delete?** | No distinction | No distinction | Colour-coded badges per operation across batched writes |
 | **Why is it asking right now?** | Generic string | Generic string | Speaker-coloured **reason banner** from the requesting agent (`SHUHI_REASON`) |
+| **Can I inspect the actual file or diff before signing?** | Never | Never | Optional **disk-verified companion detail window** with Monokai syntax highlighting |
 | **Can an agent steal focus or rush your finger?** | Pops straight over your cursor | Pops straight over your cursor | **Queue-first** in the menu bar; opens only when you summon it; **1.5 s sensor cooldown** on elevated or rapid prompts |
 
 **The safety rule this unlocks:** Because `inkan` is visually unmistakable, **any non-Inkan Touch ID prompt that pops up while an agent is working should be denied immediately.** Your muscle memory becomes a real security boundary.
 
 ## Visual tour
 
+### Disk-verified item detail view (for code, diffs & exemptions)
+When a caller attaches structured `detail` blocks (`kv`, `prose`, `file`, `diff`) to an approval item, clicking the row or pressing `Space`/`Enter` opens a separate docked companion window without mutating the core panel or its `DENY` bar. `inkan` reads local `file` snippets and anchored `diff` hunks directly from disk itself (with optional SHA-256 verification and Monokai syntax highlighting), so you never have to take the submitter's word on file contents:
+
+![inkan showing a kit-lint exemption prompt alongside its docked companion detail window with Monokai syntax highlighting and disk verification badges](docs/assets/inkan-detail-view.png)
+
+Navigate items with `↑`/`↓` or `j`/`k`, toggle details with `Space`/`Enter`, open/close with `→`/`l` and `←`/`h`, scroll with `PageUp`/`PageDown`, and press `Esc` or `Cmd-.` at any time to deny the entire prompt immediately.
+
 ### Full process ancestry — who actually asked?
-Expand the process tree on the left to trace every hop from your terminal through the agent, task runner, `shuhi`, and `ffsop` down to the claimed target command:
+Expand the process tree on the left to trace every hop from your terminal through the agent, task runner, **[shuhi](https://github.com/NavistAu/shuhi)**, and **[ffsop](https://github.com/NavistAuLabs/ffsop)** down to the claimed target command:
 
 ![inkan showing expanded process ancestry from Ghostty through agent, shuhi, ffsop, and terraform](docs/assets/inkan-process-tree.png)
 
 ### Batched writes in one clear window
-When an agent queues multiple secret writes (`shuhi begin` … `shuhi commit`), `inkan` previews every create (`+`), edit (`✎`), move (`→`), and delete (`🗑`) across vaults before a single touch:
+When an agent queues multiple secret writes (`shuhi begin` … `shuhi commit` through `inkan-op`), `inkan` previews every create (`+`), edit (`✎`), move (`→`), and delete (`🗑`) across vaults before a single touch:
 
 ![inkan showing a batched multi-vault write preview with create, edit, move, and delete operations](docs/assets/inkan-batch-writes.png)
+
+## Agent Skill & Integrator Setup
+
+`inkan` is built primarily for tool authors and integrators (like `shuhi`, `ffsop`, `inkan-op`, and internal signing tools). This repo ships an agent skill in [`plugin/skills/inkan/SKILL.md`](plugin/skills/inkan/SKILL.md) covering the exact `inkan open` JSON contract, `use.items[i].detail` blocks, vault/`--lock` binding, exit codes, and `agent.sock` sandbox rules.
+
+Install the plugin/skill for your harness from a local clone of `inkan`:
+
+| Harness | Install command |
+| --- | --- |
+| **Claude Code** | `claude plugin add /path/to/inkan/plugin` |
+| **Antigravity CLI** | `ln -s /path/to/inkan/plugin/skills/inkan ~/.gemini/config/skills/inkan` |
+| **Gemini CLI** | `gemini extensions install /path/to/inkan/plugin` |
+| **Codex / Cursor** | Copy or symlink `plugin/skills/inkan` into your workspace or user skills directory |
 
 ## Quick reference
 
@@ -55,7 +81,7 @@ Needs Xcode Command Line Tools on **macOS 12+** (no Xcode project, zero third-pa
 
 ```sh
 make             # build/Inkan.app, ad hoc signed; callers run Inkan.app/Contents/MacOS/inkan
-make test        # 103 unit tests + e2e suite + release-binary check (software key, no Touch ID)
+make test        # 113 unit tests + e2e suite + release-binary check (software key, no Touch ID)
 make render      # build/render/*.png: every layout, light, dark, and Increase Contrast
 make fuzz        # seeded fuzzer on the test build: FUZZ=60 SEED=7
 make mutate      # mutation testing on decision code (~30 min)
@@ -67,7 +93,7 @@ scripts/try.sh   # interactive manual test with Touch ID on a throwaway key
 
 ## Official 1Password SDK adapter (`adapters/op` → `inkan-op`)
 
-`adapters/op/` ships **`inkan-op`**, a lightweight Go bridge that uses 1Password's official Go SDK (`onepassword-sdk-go` desktop app integration) over a warm local daemon (`inkan-op serve`) so every read, write, and batched `shuhi commit` is gated by **Inkan** — with zero reverse-engineered SQLite code and without `op`'s per-command cold start or double-prompting:
+`adapters/op/` ships **`inkan-op`**, a lightweight Go bridge that uses 1Password's official Go SDK (`onepassword-sdk-go` desktop app integration) over a warm local daemon (`inkan-op serve`) so every read, write, and batched **[shuhi](https://github.com/NavistAu/shuhi)** `commit` is gated by **Inkan** — with zero reverse-engineered SQLite code and without `op`'s per-command cold start or double-prompting:
 
 ```sh
 make op                                              # builds build/inkan-op and build/inkan-op-sdk
@@ -78,7 +104,7 @@ inkan-op get  "op://Infra/cloudflare-api"            # item fields JSON
 inkan-op tool batch                                  # shuhi @tool batch protocol
 ```
 
-`inkan-op` stays hardened (`--options runtime`) so Inkan can cryptographically lock one-time challenge keys to it, while `inkan-op-sdk` (spawned only by `inkan-op serve` after verifying its parent executable) holds the warm 1Password desktop session. When **[ffsop](https://github.com/NavistAuLabs/ffsop)** is installed on `PATH`, `inkan-op read` and `inkan-op get` automatically fast-path through `ffsop` for ~30× faster local reads (set `INKAN_OP_NO_FFSOP=1` to force the SDK daemon).
+`inkan-op` stays hardened (`--options runtime`) so Inkan can cryptographically lock one-time challenge keys to it, while `inkan-op-sdk` (spawned only by `inkan-op serve` after verifying its parent executable) holds the warm 1Password desktop session. When **[ffsop](https://github.com/NavistAuLabs/ffsop)** (our read-only SQLite accelerator) is installed on `PATH`, `inkan-op read` and `inkan-op get` automatically fast-path through `ffsop` for ~30× faster local reads (set `INKAN_OP_NO_FFSOP=1` to force the SDK daemon).
 
 ## What a seal can tie down
 
@@ -95,7 +121,7 @@ Stored in `~/Library/Application Support/inkan/` (override with `INKAN_DIR`):
 
 - `keys/<id>.key`, `keys/default`: Secure Enclave key handles (useless off this Mac)
 - `seen.json`: callers that have previously had a secret released
-- `log.jsonl`: last 500 requests and outcomes (names only, never secret values)
+- `log.jsonl`: last 500 requests and outcomes (names only, never secret values or detail payloads)
 - `queue/`: pending requests waiting for their window (names only)
 - `config.json`: menu bar & window behaviour settings
 - `providers/`: Unix sockets of companion services reporting status to the menu bar
@@ -128,17 +154,19 @@ Started at login via `contrib/au.com.navist.inkan.menu.plist`, `inkan menu` show
 
 Shells and interpreters (`zsh`, `bash`, `python3`, `node`, `perl`, `ruby`, …) and command runners (`make`, `find`, `git`, `ssh`, `uv`, …) are always **Full** and never recorded as seen, so approving one script never implicitly trusts future scripts.
 
-## Navist Secrets Ecosystem
-
-`inkan` is the human biometric approval layer of the **[Navist Secrets Ecosystem](https://navist.com.au/case-studies/setec-astronomy)**:
+## Part of the Navist Secrets Ecosystem
 
 - **[shuhi](https://github.com/NavistAu/shuhi)** — least-privilege secret injector, trust review TUI, and leak auditor for agents.
-- **[ffsop](https://github.com/NavistAuLabs/ffsop)** — fast local 1Password reader & batched writer wired directly to `inkan`.
-- **[daihitsu](https://github.com/NavistAu/daihitsu)** — USB HID hardware keyboard dongle (`hitsu`) for typing into isolated consoles (Proxmox, PiKVM, BIOS).
-- **[ironbark](https://github.com/NavistAu/ironbark)** — OpenBao-backed secrets & policy infrastructure.
+- **[ffsop](https://github.com/NavistAuLabs/ffsop)** — read-only fast local 1Password SQLite reader accelerated under `inkan-op`.
+- **[daihitsu](https://github.com/NavistAuLabs/daihitsu)** — USB HID hardware keyboard dongle (`hitsu`) for typing into isolated consoles (Proxmox, PiKVM, BIOS).
+- **[ironbark](https://github.com/NavistAu/ironbark)** — OpenBao-backed secrets & policy infrastructure, paired with **[openbao-plugin-secrets-onepassword](https://github.com/NavistAu/openbao-plugin-secrets-onepassword)** and **[openbao-plugin-secrets-voidstar](https://github.com/NavistAu/openbao-plugin-secrets-voidstar)**.
 
 ## Licensing
 
 - **Noncommercial use** (personal, hobby, education, non-profit): **[PolyForm Noncommercial License 1.0.0](LICENSE)**.
 - **Commercial / workplace use** (starts at $10/year for individuals at work): requires a commercial licence — see **[COMMERCIAL.md](COMMERCIAL.md)**.
 - **Contributors:** PRs are accepted under **[CLA.md](CLA.md)**.
+
+---
+
+*Built by **[Navist](https://navist.com.au)** — for more information and the full architecture story, see **[Setec Astronomy](https://navist.com.au/case-studies/setec-astronomy)**.*

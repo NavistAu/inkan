@@ -1,0 +1,8 @@
+{
+  "name": "inkan",
+  "version": "0.1.0",
+  "description": "Integrate tools and scripts with inkan (macOS Touch ID approval UI, Secure Enclave sealing, and disk-verified item detail views)",
+  "author": {
+    "name": "Navist"
+  }
+}
