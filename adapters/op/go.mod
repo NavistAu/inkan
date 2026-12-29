@@ -1,10 +1,10 @@
 module github.com/NavistAu/inkan/adapters/op
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/1password/onepassword-sdk-go v0.4.1
-	golang.org/x/sys v0.42.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
