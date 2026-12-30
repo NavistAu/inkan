@@ -2,7 +2,7 @@
 
 **Purpose-built macOS Touch ID approval UI for AI agents — so you always know *which* agent is asking, *what* it wants, and *why*.**
 
-`inkan` is a zero-dependency macOS app that seals and unseals data with a Secure Enclave key and presents its own unmistakable biometric approval window. Built by **[Navist](https://navist.com.au)** as the human approval layer of the **[Navist Secrets Ecosystem](https://navist.com.au/case-studies/setec-astronomy)** (alongside **[shuhi](https://github.com/NavistAu/shuhi)**, **[ffsop](https://github.com/NavistAuLabs/ffsop)**, **[daihitsu](https://github.com/NavistAuLabs/daihitsu)**, **[ironbark](https://github.com/NavistAu/ironbark)**, and our OpenBao/Vault engines).
+`inkan` is a zero-dependency macOS app that seals and unseals data with a Secure Enclave key and presents its own unmistakable biometric approval window. *(Named after **inkan** (印鑑) — the Japanese personal seal stamped to authorize an official action.)* Built by **[Navist](https://navist.com.au)** as the human approval layer of the **[Navist Secrets Ecosystem](https://navist.com.au/case-studies/setec-astronomy)** (alongside **[shuhi](https://github.com/NavistAu/shuhi)**, **[ffsop](https://github.com/NavistAuLabs/ffsop)**, **[daihitsu](https://github.com/NavistAuLabs/daihitsu)**, **[ironbark](https://github.com/NavistAu/ironbark)**, and our OpenBao/Vault engines).
 
 ![Anatomy of an inkan approval window with numbered callouts explaining the reason banner, process ancestry tree, bound vault and item, biometric-only Touch ID sensor, and unconditional DENY bar](docs/assets/inkan-ui-anatomy.png)
 
